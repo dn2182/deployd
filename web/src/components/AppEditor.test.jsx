@@ -136,9 +136,8 @@ describe('AppEditor', () => {
 
   it('lets a service record the path it runs from, optionally, and locks it once saved', async () => {
     const { call } = editor()
-    const path = screen.getByLabelText('Local path')
+    const path = screen.getByLabelText('Local site path')
     expect(path).not.toBeRequired()
-    expect(screen.queryByLabelText('Local site path')).not.toBeInTheDocument()
     fireEvent.change(path, { target: { value: ' /opt/example/api ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
@@ -147,7 +146,7 @@ describe('AppEditor', () => {
 
   it('locks a service local path that is already set', () => {
     editor({ ...existing, site_path: '/opt/example/api' })
-    expect(screen.getByLabelText('Local path')).toBeDisabled()
+    expect(screen.getByLabelText('Local site path')).toBeDisabled()
   })
 
   it('shows request errors and permits retrying', async () => {

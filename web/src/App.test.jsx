@@ -320,6 +320,8 @@ describe('App', () => {
     const panel = await screen.findByRole('region', { name: 'my-api status' })
     expect(await within(panel).findByText('aaaaaaaaaaaa')).toBeInTheDocument()
     expect(within(panel).getByText('2')).toBeInTheDocument()
+    expect(within(panel).getByText('Local site path')).toBeInTheDocument()
+    expect(within(panel).getByText('Not recorded')).toBeInTheDocument()
     expect(within(panel).getByText('200 OK')).toBeInTheDocument()
     expect(within(panel).getByText('Accepting deploys')).toBeInTheDocument()
     fireEvent.click(within(panel).getByRole('button', { name: 'Freeze' }))
@@ -402,14 +404,15 @@ describe('App', () => {
   it('shows a service local path without a website tab and keeps the link when removing the app', async () => {
     const fetcher = mockFetch({ ...BASE,
       'GET /api/admin/apps': { 'my-api': { ...APPS['my-api'], site_path: '/opt/example/api' } },
+      'GET /api/admin/apps/my-api/website': { status: 'connected', backup: false },
       'DELETE /api/admin/apps/my-api': { status: 'deleted', app: 'my-api' },
     })
     global.fetch = fetcher
     render(<App />)
     expect((await screen.findAllByText('/opt/example/api')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Local path').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Local site path').length).toBeGreaterThan(0)
     expect(screen.queryByRole('tab', { name: 'Website connection' })).not.toBeInTheDocument()
-    expect(fetcher).not.toHaveBeenCalledWith('/api/admin/apps/my-api/website', expect.anything())
+    expect(screen.getByRole('tab', { name: 'Local site path' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove my-api' }))
     const dialog = screen.getByRole('alertdialog')
     expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument()

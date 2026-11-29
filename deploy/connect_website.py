@@ -473,8 +473,13 @@ def connect(operation, app, site, owner):
         lock = os.open("lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600, dir_fd=state)
         stack.callback(os.close, lock)
         fcntl.flock(lock, fcntl.LOCK_EX)
-        releases = open_path(stack, RELEASE_ROOT / app / "releases")
-        current = stack.enter_context(directory("current", releases))
+        try:
+            releases = open_path(stack, RELEASE_ROOT / app / "releases")
+            current = stack.enter_context(directory("current", releases))
+        except FileNotFoundError:
+            raise ValueError(
+                "deploy a version first; this application has no current release yet"
+            ) from None
         data = read_json(current, MANIFEST)
         if not isinstance(data, dict) or not VERSION.fullmatch(str(data.get("name", ""))):
             raise ValueError("deploy a managed version before connecting the website")
@@ -595,6 +600,37 @@ def connect(operation, app, site, owner):
         return {"status": "connected", "backup": True}
 
 
+def link(operation, app, site):
+    """A service's path: created only while nothing is there. Never moves or replaces anything."""
+    if operation not in {"link-check", "link"} or not APP.fullmatch(app):
+        raise ValueError("expected link-check|link, an app name, and a site path")
+    root, site = resolve_site(site)
+    target = str(RELEASE_ROOT / app / "releases/current")
+    with ExitStack() as stack:
+        web = open_path(stack, root)
+        state = open_path(stack, STATE_ROOT)
+        protected_storage(web, state, root)
+        lock = os.open("lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600, dir_fd=state)
+        stack.callback(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            open_path(stack, RELEASE_ROOT / app / "releases")
+        except FileNotFoundError:
+            raise ValueError("save the application in deployd before linking its path") from None
+        if expected_link(web, site, target):
+            return {"status": "connected", "backup": False}
+        if info(web, site) is not None:
+            raise ValueError(
+                "the local site path exists and is not a link to current; deployd only creates "
+                "a service's link while the path is free, so move what is there away first"
+            )
+        if operation == "link-check":
+            return {"status": "ready", "backup": False}
+        os.symlink(target, site, dir_fd=web)
+        os.fsync(web)
+        return {"status": "connected", "backup": False}
+
+
 def deadline_expired(signum, frame):
     raise TimeoutError("website operation timed out; inspect its recovery journal before retrying")
 
@@ -609,6 +645,8 @@ def main():
         account = pwd.getpwnam("deployd")
         if sys.argv[1] == "detach":
             result = disconnect(*sys.argv[2:], (account.pw_uid, account.pw_gid))
+        elif sys.argv[1] in ("link-check", "link"):
+            result = link(*sys.argv[1:])
         else:
             result = connect(*sys.argv[1:], (account.pw_uid, account.pw_gid))
         print(json.dumps(result))

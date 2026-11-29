@@ -180,8 +180,7 @@ preguntas comunes en inglés y español.
 | GitHub repository | `OWNER/REPO`; solo se aceptan archivos de release de ese repo |
 | Public deployd URL | `https://<dominio>`, lo usa el workflow generado |
 | Kind | **Static site** (verifica que exista `index.html`) o **Service** (ejecuta tu comando de restart) |
-| Local site path | sitios estáticos: la carpeta que Nginx ya sirve |
-| Local path | servicios, opcional: la ruta desde la que corre el servicio cuando es un enlace a `current`, por ejemplo `/opt/example/api`. deployd la registra y avisa cuando deja de apuntar a `current`; nunca la crea ni la modifica |
+| Local site path | la ruta que enlaza a `current`. Sitios estáticos: la carpeta que Nginx ya sirve, obligatoria. Servicios: la ruta desde la que corre el servicio, por ejemplo `/opt/example/api`; deployd avisa cuando deja de apuntar a `current` y puede crear el enlace mientras la ruta esté libre, pero nunca mueve ni reemplaza lo que haya |
 | Restart command | programa y argumentos, sin shell; normalmente `sudo systemctl restart <unit>` |
 | Health URL | opcional; un health check fallido tras el cambio hace rollback. Debe responder bien tres veces seguidas (`health.passes`), así que apúntalo a un endpoint que llegue a la base de datos de la app |
 | Expected body / header | opcional; `{commit_sha}` prueba que responde la versión nueva |

@@ -52,6 +52,26 @@ Never delete helper recovery storage while recovering. Uninstall removes the
 helper and its sudo rule but preserves releases and recovery data. It asks whether
 to restore website paths as real folders or keep their symlinks.
 
+## Link a service's path
+
+A service usually runs from a fixed path that links to the current release,
+for example `/opt/example/api`, used as `WorkingDirectory` in its systemd unit.
+Set that path as the app's **Local site path**. Its parent folder must be an
+allowed site root, the same list as for websites.
+
+Open the **Local site path** tab on the app. If nothing exists at the path,
+**Create link** makes it a symlink to
+`/srv/deployd/<app>/releases/current` after you type the app name. The link can
+be created before the first deploy, so the unit already has its folder when the
+first version starts.
+
+deployd does much less here than for a website, on purpose. It never moves or
+replaces what is at the path: if a folder, a file or another link is there, the
+tab says so and you move it away yourself. There is no backup version, no
+repair and no restore, and removing the app leaves the link in place. The
+status card, every deploy and `deployd check` report when the path stops
+pointing at `current`.
+
 ## Remove an app or uninstall without leaving its web-root symlink
 
 Removing a website app asks you to choose **Restore current live files as a real

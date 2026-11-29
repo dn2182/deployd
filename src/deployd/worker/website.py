@@ -45,13 +45,21 @@ def arguments(name, spec, operation):
         or not spec.site_path
         or spec.site_path.parent not in site_roots()
         or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", spec.site_path.name)
-        or not is_static(spec)
     ):
         allowed = ", ".join(str(root) for root in site_roots())
         raise ValueError(
-            "automatic connection requires a managed static site directly under an allowed "
-            f"site root ({allowed}); add roots to {SITE_ROOTS_FILE} and rerun the installer"
+            "automatic connection requires a managed application whose local site path sits "
+            f"directly under an allowed site root ({allowed}); add roots to {SITE_ROOTS_FILE} "
+            "and rerun the installer"
         )
+    if not is_static(spec):
+        # A service's path is only ever created while it is free: nothing to repair or restore.
+        operation = {"check": "link-check", "connect": "link"}.get(operation)
+        if operation is None:
+            raise ValueError(
+                "a service's local site path is only created when missing; deployd never "
+                "repairs or restores it"
+            )
     if not HELPER.is_file():
         raise ValueError("run the installer and enable the website connection helper first")
     return ["/usr/bin/sudo", "-n", str(HELPER), operation, name, str(spec.site_path)]

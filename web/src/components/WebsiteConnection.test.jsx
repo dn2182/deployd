@@ -22,6 +22,34 @@ describe('website connection', () => {
     expect(screen.getByRole('status')).toHaveTextContent('queued or running')
   })
 
+  it('offers a service only to create a missing link, after typing the app name', async () => {
+    const call = vi.fn().mockResolvedValue({ status: 'ready', backup: false })
+    const onChanged = vi.fn()
+    renderWith(<WebsiteConnection name="api" call={call} onChanged={onChanged} service />)
+    expect(await screen.findByText(/Nothing exists at the local site path yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connect website' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Nothing is moved or replaced')
+    const confirm = within(dialog).getByRole('button', { name: 'Create link' })
+    expect(confirm).toBeDisabled()
+    fireEvent.change(within(dialog).getByLabelText('Type api to confirm'), { target: { value: 'api' } })
+    fireEvent.click(confirm)
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(call).toHaveBeenCalledWith('/admin/apps/api/website/connect', {
+      method: 'POST', body: JSON.stringify({ confirm: 'api' }),
+    })
+  })
+
+  it('shows a linked service without any action or backup note', async () => {
+    const call = vi.fn().mockResolvedValue({ status: 'connected', backup: false })
+    renderWith(<WebsiteConnection name="api" call={call} onChanged={vi.fn()} service />)
+    expect(await screen.findByText(/Linked: the local site path points to the current release/)).toBeInTheDocument()
+    expect(screen.queryByText(/b4deployd/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create link' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Fix connection' })).not.toBeInTheDocument()
+  })
+
   it('does not offer to move an already linked website or invent a backup', async () => {
     const call = vi.fn().mockResolvedValue({ status: 'connected', backup: false })
     renderWith(<WebsiteConnection name="site" call={call} onChanged={vi.fn()} />)

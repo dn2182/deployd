@@ -11,7 +11,7 @@ export default function AppPaths({ spec }) {
     <div className="flex flex-col gap-3">
       <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)]">
         {spec.site_path && <>
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-soft sm:pt-0.5">{t(staticSite ? 'setup.site_path' : 'setup.local_path')}</dt>
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-soft sm:pt-0.5">{t('setup.site_path')}</dt>
           <dd className="m-0"><code className={code}>{spec.site_path}</code></dd>
         </>}
         <dt className="text-[10px] font-bold uppercase tracking-wider text-muted-soft sm:pt-0.5">{t('app.release_directory')}</dt>

@@ -2,13 +2,19 @@
 
 ## Unreleased
 
-### Local path for services and .env line endings (November 2026)
+### Local site path for every application, and .env line endings (November 2026)
 
-- A service can record the path it runs from (Local path), the same way a
-  static site records its site path. The status card shows whether it still
-  links to `current`, and a deploy and `deployd check` warn when it does not.
-  deployd never creates or changes that path, and the Website connection tab
-  stays for static sites only.
+- A service can record the path it runs from as its Local site path, the
+  same way a static site does. The status card shows whether it still links
+  to `current`, and a deploy and `deployd check` warn when it does not.
+- A service gets a Local site path tab that creates the link to `current`
+  while nothing exists at the path, including before the first deploy. deployd
+  never moves, replaces, repairs or restores a service's path; the Website
+  connection tab with its backup and restore stays for static sites.
+- An application without a Local site path shows "Not recorded" on its status
+  card and a warning in `deployd check`.
+- Website connection on an application that has never deployed says to deploy
+  a version first, instead of a raw file error.
 - The .env editor opens files with Windows line endings as fields instead of
   plain text. Saving such a file rewrites it with plain line endings.
 

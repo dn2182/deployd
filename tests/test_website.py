@@ -63,7 +63,7 @@ def test_custom_site_root_from_config_file(spec, monkeypatch, tmp_path):
 )
 def test_rejects_nonstandard_connection_paths(spec, field, value):
     setattr(spec, field, value)
-    with pytest.raises(ValueError, match="managed static site"):
+    with pytest.raises(ValueError, match="managed application"):
         website.arguments("site", spec, "connect")
 
 
@@ -103,14 +103,25 @@ async def test_removal_unregisters_only_after_successful_restore(
     assert store.get_deploy(did)["status"] == ("failed" if failure else "succeeded")
 
 
-def test_a_service_can_record_its_path_but_is_never_connected_by_the_helper(spec, tmp_path):
+def test_a_service_path_is_only_checked_and_created_never_repaired_or_restored(spec):
     assert website.is_static(spec)
     spec.restart.command = ["sudo", "systemctl", "restart", "api"]
-    spec.site_path = tmp_path / "api"
-    spec.site_path.symlink_to(spec.current_link)
     assert not website.is_static(spec)
-    assert website.link_state(spec) == "linked"
-    with pytest.raises(ValueError, match="managed static site"):
+    assert website.arguments("site", spec, "check")[3:] == [
+        "link-check",
+        "site",
+        "/var/www/example.com",
+    ]
+    assert website.arguments("site", spec, "connect")[3:] == [
+        "link",
+        "site",
+        "/var/www/example.com",
+    ]
+    for operation in ("repair", "detach"):
+        with pytest.raises(ValueError, match="only created when missing"):
+            website.arguments("site", spec, operation)
+    spec.site_path = Path("/home/dan/api")
+    with pytest.raises(ValueError, match="allowed site root"):
         website.arguments("site", spec, "check")
 
 

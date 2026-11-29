@@ -76,6 +76,10 @@ def _check_app(name: str, spec: AppSpec, report: Report) -> None:
         )
     if spec.frozen:
         report.warn(f"{label}: frozen, CI deploys are rejected")
+    if not spec.site_path:
+        report.warn(
+            f"{label}: no local site path recorded; set the path that links to {spec.current_link}"
+        )
     if spec.site_path and link_state(spec) != "linked":
         consequence = (
             "the live site is not served from deployd releases (Fix connection in the Website tab)"

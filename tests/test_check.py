@@ -137,6 +137,12 @@ def test_unlinked_site_path_is_a_warning(env, capsys, monkeypatch):
     assert "is not linked to" in capsys.readouterr().out
 
 
+def test_an_app_without_a_local_site_path_is_a_warning(env, capsys):
+    assert config.get_app_registry()["app-x"].site_path is None
+    assert check.main([]) == 0
+    assert "app-x: no local site path recorded" in capsys.readouterr().out
+
+
 def test_unlinked_service_path_names_the_service_not_a_website(env, capsys, monkeypatch):
     folder = env / "api"
     folder.mkdir()

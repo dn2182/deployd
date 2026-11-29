@@ -45,6 +45,70 @@ def test_check_does_not_move_website_or_create_transaction(site):
     assert not (current.parent / "b4deployd").exists()
 
 
+def test_an_app_that_never_deployed_is_told_to_deploy_first(site):
+    original, current, state = site
+    current.rename(current.parent / "elsewhere")
+    with pytest.raises(ValueError, match="deploy a version first"):
+        run()
+    assert not original.is_symlink()
+    with pytest.raises(ValueError, match="deploy a version first"):
+        run(app="never-registered")
+
+
+def test_creates_a_service_link_only_while_the_path_is_free(site):
+    original, current, state = site
+    web = original.parent
+    assert helper.link("link-check", "site", "api") == {"status": "ready", "backup": False}
+    assert not (web / "api").exists() and not (web / "api").is_symlink()
+    assert helper.link("link", "site", "api") == {"status": "connected", "backup": False}
+    assert os.readlink(web / "api") == str(current)
+    assert helper.link("link-check", "site", "api") == {"status": "connected", "backup": False}
+    assert helper.link("link", "site", "api") == {"status": "connected", "backup": False}
+    assert not (state / "site").exists()
+
+
+@pytest.mark.parametrize("kind", ["folder", "file", "other-link"])
+def test_never_touches_an_occupied_service_path(site, kind):
+    original, current, state = site
+    path = original.parent / "api"
+    if kind == "folder":
+        path.mkdir()
+        (path / "keep.txt").write_text("mine")
+    elif kind == "file":
+        path.write_text("mine")
+    else:
+        path.symlink_to("/elsewhere")
+    for operation in ("link-check", "link"):
+        with pytest.raises(ValueError, match="exists and is not a link to current"):
+            helper.link(operation, "site", "api")
+    if kind == "folder":
+        assert (path / "keep.txt").read_text() == "mine"
+    elif kind == "file":
+        assert path.read_text() == "mine"
+    else:
+        assert os.readlink(path) == "/elsewhere"
+
+
+def test_a_service_link_can_exist_before_the_first_deploy(site):
+    original, current, state = site
+    current.rename(current.parent / "elsewhere")
+    assert helper.link("link", "site", "api") == {"status": "connected", "backup": False}
+    assert os.readlink(original.parent / "api") == str(current)
+
+
+def test_service_link_rejects_unknown_apps_bad_names_and_other_operations(site):
+    with pytest.raises(ValueError, match="save the application in deployd"):
+        helper.link("link", "unknown-app", "api")
+    with pytest.raises(ValueError):
+        helper.link("link", "site", "../api")
+    with pytest.raises(ValueError):
+        helper.link("link", "site", "/etc/api")
+    with pytest.raises(ValueError, match="link-check"):
+        helper.link("connect", "site", "api")
+    with pytest.raises(ValueError, match="link-check"):
+        helper.link("link", "Bad_App", "api")
+
+
 def test_connects_a_site_under_a_configured_custom_root(site, tmp_path, monkeypatch):
     original, current, state = site
     custom = tmp_path.resolve() / "srv-sites"

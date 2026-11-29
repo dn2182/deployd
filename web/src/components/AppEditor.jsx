@@ -198,7 +198,7 @@ export default function AppEditor({ name: existingName, initialSpec, call, onSav
             onChange={(event) => change('sitePath', event.target.value)} />
         </Field>
       ) : (
-        <Field label={t('setup.local_path')} help={t('setup.local_path_help')}>
+        <Field label={t('setup.site_path')} help={t('setup.local_path_help')}>
           <input className={inputClass} value={form.sitePath}
             disabled={Boolean(base.site_path)} placeholder="/opt/example/api"
             onChange={(event) => change('sitePath', event.target.value)} />

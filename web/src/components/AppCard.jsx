@@ -22,10 +22,10 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
   const tabId = useId()
   const { admin } = useRole()
   const [editing, setEditing] = useState(false)
-  // A service may record the path it runs from; only a static site has a website to connect.
+  // A static site has a website to connect; a service only has a link, created while its path is free.
   const site = Boolean(spec.site_path) && isStaticSite(spec)
-  // Connecting a website changes the server's layout, so that tab is the administrator's.
-  const website = admin && site
+  // Either one changes the server's layout, so that tab is the administrator's.
+  const website = admin && Boolean(spec.site_path)
   const [tab, setTab] = useState(website ? 'website' : 'releases')
   const tabs = [...(website ? ['website'] : []), 'releases', ...(spec.env_file ? ['env'] : []), 'github']
   const activeTab = tabs.includes(tab) ? tab : 'releases'
@@ -149,12 +149,12 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
                 aria-selected={activeTab === value} tabIndex={activeTab === value ? 0 : -1}
                 onClick={() => setTab(value)} onKeyDown={(event) => moveTab(event, index)}
                 className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 ${activeTab === value ? 'bg-accent text-white' : 'bg-surface-soft text-muted hover:text-text-strong'}`}>
-                {t(TAB_LABELS[value])}
+                {t(value === 'website' && !site ? 'setup.site_path' : TAB_LABELS[value])}
               </button>
             ))}
           </div>
           <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${activeTab}`} tabIndex={0} className="min-w-0 focus-visible:outline-none">
-            {activeTab === 'website' && <WebsiteConnection name={name} call={call} onChanged={onChanged} revision={revision} />}
+            {activeTab === 'website' && <WebsiteConnection name={name} call={call} onChanged={onChanged} revision={revision} service={!site} />}
             {activeTab === 'releases' && <ReleasePanel name={name} spec={spec} call={call} onChanged={onChanged} revision={revision} />}
             {activeTab === 'env' && <EnvEditor name={name} spec={spec} call={call} onChanged={onChanged} revision={revision} />}
             {activeTab === 'github' && <GitHubSetup name={name} spec={spec} call={call} onChanged={onChanged} />}

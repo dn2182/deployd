@@ -89,6 +89,10 @@ response within a few days.
   accidental switches; it is not a security boundary against a compromised admin
   token or service account. Keep `/var/lib/deployd-connect` root-only and retain
   its recovery data until any interrupted connection has been resolved.
+- For a service, the same helper only creates the Local site path as a symlink
+  to that application's `current`, and only while nothing exists at the path,
+  under the same allowed roots. It never moves, replaces, repairs or restores a
+  service's path, and keeps no recovery data for it.
 - Website removal/restoration uses the same restricted helper. It stages a bounded
   copy of the current release and exchanges only the expected web-root symlink;
   unrelated paths are not overwritten. Stop external file writers first. Restored
