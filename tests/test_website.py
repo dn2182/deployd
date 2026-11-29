@@ -103,6 +103,17 @@ async def test_removal_unregisters_only_after_successful_restore(
     assert store.get_deploy(did)["status"] == ("failed" if failure else "succeeded")
 
 
+def test_a_service_can_record_its_path_but_is_never_connected_by_the_helper(spec, tmp_path):
+    assert website.is_static(spec)
+    spec.restart.command = ["sudo", "systemctl", "restart", "api"]
+    spec.site_path = tmp_path / "api"
+    spec.site_path.symlink_to(spec.current_link)
+    assert not website.is_static(spec)
+    assert website.link_state(spec) == "linked"
+    with pytest.raises(ValueError, match="managed static site"):
+        website.arguments("site", spec, "check")
+
+
 def test_link_state_reflects_the_site_path(spec, tmp_path):
     spec.site_path = None
     assert website.link_state(spec) is None

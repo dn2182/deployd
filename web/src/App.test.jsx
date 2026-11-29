@@ -97,7 +97,7 @@ describe('App', () => {
 
   it('shows just one application tab and supports keyboard navigation', async () => {
     global.fetch = mockFetch({ ...BASE,
-      'GET /api/admin/apps': { site: { ...APPS['my-api'], site_path: '/var/www/site', github_repository: 'owner/site' } },
+      'GET /api/admin/apps': { site: { ...APPS['my-api'], site_path: '/var/www/site', github_repository: 'owner/site', restart: { command: ['/usr/bin/test', '-s', '/srv/my-api/current/index.html'] } } },
       'GET /api/admin/apps/site/website': { status: 'connected', backup: true },
       'GET /api/admin/deploys': [] })
     render(<App />)
@@ -382,7 +382,7 @@ describe('App', () => {
 
   it.each(['restore', 'keep'])('asks what happens to the website when removing it: %s', async (choice) => {
     const fetcher = mockFetch({ ...BASE,
-      'GET /api/admin/apps': { 'my-api': { ...APPS['my-api'], site_path: '/var/www/example.com' } },
+      'GET /api/admin/apps': { 'my-api': { ...APPS['my-api'], site_path: '/var/www/example.com', restart: { command: ['/usr/bin/test', '-s', '/srv/my-api/current/index.html'] } } },
       'GET /api/admin/apps/my-api/website': { status: 'connected', backup: true },
       'DELETE /api/admin/apps/my-api': { status: 'queued', app: 'my-api' },
     })
@@ -397,6 +397,26 @@ describe('App', () => {
     await waitFor(() => expect(fetcher).toHaveBeenCalledWith('/api/admin/apps/my-api',
       expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ confirm: 'my-api', website: choice }) })))
     expect(await screen.findByText(/Removal queued/)).toBeInTheDocument()
+  })
+
+  it('shows a service local path without a website tab and keeps the link when removing the app', async () => {
+    const fetcher = mockFetch({ ...BASE,
+      'GET /api/admin/apps': { 'my-api': { ...APPS['my-api'], site_path: '/opt/example/api' } },
+      'DELETE /api/admin/apps/my-api': { status: 'deleted', app: 'my-api' },
+    })
+    global.fetch = fetcher
+    render(<App />)
+    expect((await screen.findAllByText('/opt/example/api')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Local path').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('tab', { name: 'Website connection' })).not.toBeInTheDocument()
+    expect(fetcher).not.toHaveBeenCalledWith('/api/admin/apps/my-api/website', expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: 'Remove my-api' }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument()
+    fireEvent.change(within(dialog).getByLabelText(/Type my-api to confirm/), { target: { value: 'my-api' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove app' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledWith('/api/admin/apps/my-api',
+      expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ confirm: 'my-api', website: 'keep' }) })))
   })
 
   it('validates the new-app name', async () => {

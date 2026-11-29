@@ -173,7 +173,8 @@ Spanish.
 | GitHub repository | `OWNER/REPO`; only release files from it are accepted |
 | Public deployd URL | `https://<domain>`, used by the generated workflow |
 | Kind | **Static site** (checks `index.html` exists) or **Service** (runs your restart command) |
-| Local site path | static sites only: the folder Nginx already serves |
+| Local site path | static sites: the folder Nginx already serves |
+| Local path | services, optional: the path the service runs from when it is a link to `current`, for example `/opt/example/api`. deployd records it and warns when it stops pointing at `current`; it never creates or changes it |
 | Restart command | program and arguments, no shell; usually `sudo systemctl restart <unit>` |
 | Health URL | optional; a failed check after the switch rolls back. It must answer well three times in a row (`health.passes`), so point it at an endpoint that reaches the app's database |
 | Expected body / header | optional; `{commit_sha}` proves the new version is the one answering |

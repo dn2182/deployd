@@ -127,10 +127,27 @@ describe('AppEditor', () => {
   })
 
   it('hides internal controls and locks an existing local site path', () => {
-    editor({ ...existing, site_path: '/var/www/example.com' })
+    editor({ ...existing, site_path: '/var/www/example.com',
+      restart: { command: ['/usr/bin/test', '-s', '/srv/deployd/site/current/index.html'] } })
     expect(screen.queryByLabelText('Release directory')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Active path')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Local site path')).toBeDisabled()
+  })
+
+  it('lets a service record the path it runs from, optionally, and locks it once saved', async () => {
+    const { call } = editor()
+    const path = screen.getByLabelText('Local path')
+    expect(path).not.toBeRequired()
+    expect(screen.queryByLabelText('Local site path')).not.toBeInTheDocument()
+    fireEvent.change(path, { target: { value: ' /opt/example/api ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+    expect(sentSpec(call).site_path).toBe('/opt/example/api')
+  })
+
+  it('locks a service local path that is already set', () => {
+    editor({ ...existing, site_path: '/opt/example/api' })
+    expect(screen.getByLabelText('Local path')).toBeDisabled()
   })
 
   it('shows request errors and permits retrying', async () => {

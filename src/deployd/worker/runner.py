@@ -446,12 +446,17 @@ async def _step_after_health(spec: AppSpec, deploy: dict, ctx: dict) -> str:
 async def _step_website(spec: AppSpec, deploy: dict, ctx: dict) -> str:
     # Never fails the deploy: it only makes a site path that no longer points at
     # current impossible to miss in the step log and the status panel.
-    from .website import link_state
+    from .website import is_static, link_state
 
     state = link_state(spec)
     if state == "linked":
         return f"{spec.site_path} -> {spec.current_link}"
     ctx["website_unlinked"] = True
+    if not is_static(spec):
+        return (
+            f"WARNING: {spec.site_path} is not linked to current ({state}); a service started "
+            "from that path is not running this release."
+        )
     return (
         f"WARNING: {spec.site_path} is not linked to current ({state}); the live site "
         "is not serving this release. Use Fix connection in the Website tab."

@@ -10,7 +10,7 @@ from . import envfile
 from .config import AppSpec, get_app_github_token, get_app_registry, get_app_secret, get_settings
 from .store.db import Store
 from .worker import directory_layout
-from .worker.website import link_state
+from .worker.website import is_static, link_state
 
 
 class Report:
@@ -77,9 +77,13 @@ def _check_app(name: str, spec: AppSpec, report: Report) -> None:
     if spec.frozen:
         report.warn(f"{label}: frozen, CI deploys are rejected")
     if spec.site_path and link_state(spec) != "linked":
-        report.warn(
-            f"{label}: site path {spec.site_path} is not linked to {spec.current_link}; "
+        consequence = (
             "the live site is not served from deployd releases (Fix connection in the Website tab)"
+            if is_static(spec)
+            else "a service started from that path does not run deployd releases"
+        )
+        report.warn(
+            f"{label}: site path {spec.site_path} is not linked to {spec.current_link}; {consequence}"
         )
 
 

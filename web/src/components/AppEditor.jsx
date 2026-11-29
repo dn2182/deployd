@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useT } from '../i18n/index.js'
+import { isStaticSite } from '../lib/apps.js'
 import { Button, Checkbox, ErrorMessage, Field, Help, inputClass } from './ui.jsx'
 
 const DEFAULT_TIMEOUT = 600
@@ -27,7 +28,7 @@ function fields(spec = {}) {
     deployUrl: spec.deploy_url || '',
     sitePath: spec.site_path || '',
     envFile: spec.env_file || '',
-    kind: !restart.length || (restart.length === 3 && restart[0] === '/usr/bin/test' && restart[1] === '-s' && restart[2] === `${spec.current_link}/index.html`) ? 'static' : 'service',
+    kind: !restart.length || isStaticSite(spec) ? 'static' : 'service',
     ...commandFields(restart),
     restartTimeout: spec.restart?.timeout_seconds ?? DEFAULT_TIMEOUT,
     migrateTimeout: spec.migrate?.timeout_seconds ?? DEFAULT_TIMEOUT,
@@ -190,10 +191,16 @@ export default function AppEditor({ name: existingName, initialSpec, call, onSav
           <option value="static">{t('setup.static')}</option><option value="service">{t('setup.service')}</option>
         </select>
       </Field>
-      {(form.kind === 'static' || base.site_path) && (
+      {form.kind === 'static' ? (
         <Field label={t('setup.site_path')} help={t('setup.site_path_help')}>
-          <input className={inputClass} value={form.sitePath} required={form.kind === 'static'}
+          <input className={inputClass} value={form.sitePath} required
             disabled={Boolean(base.site_path)} placeholder="/var/www/example.com"
+            onChange={(event) => change('sitePath', event.target.value)} />
+        </Field>
+      ) : (
+        <Field label={t('setup.local_path')} help={t('setup.local_path_help')}>
+          <input className={inputClass} value={form.sitePath}
+            disabled={Boolean(base.site_path)} placeholder="/opt/example/api"
             onChange={(event) => change('sitePath', event.target.value)} />
         </Field>
       )}

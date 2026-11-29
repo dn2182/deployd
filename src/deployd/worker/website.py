@@ -30,6 +30,11 @@ def site_roots():
     return roots
 
 
+def is_static(spec) -> bool:
+    """A static site restarts with deployd's own index.html check; anything else is a service."""
+    return spec.restart.command == ["/usr/bin/test", "-s", f"{spec.current_link}/index.html"]
+
+
 def arguments(name, spec, operation):
     root = Path("/srv/deployd") / name / "releases"
     if (
@@ -40,7 +45,7 @@ def arguments(name, spec, operation):
         or not spec.site_path
         or spec.site_path.parent not in site_roots()
         or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", spec.site_path.name)
-        or spec.restart.command != ["/usr/bin/test", "-s", f"{spec.current_link}/index.html"]
+        or not is_static(spec)
     ):
         allowed = ", ".join(str(root) for root in site_roots())
         raise ValueError(

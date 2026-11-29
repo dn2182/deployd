@@ -137,6 +137,21 @@ def test_unlinked_site_path_is_a_warning(env, capsys, monkeypatch):
     assert "is not linked to" in capsys.readouterr().out
 
 
+def test_unlinked_service_path_names_the_service_not_a_website(env, capsys, monkeypatch):
+    folder = env / "api"
+    folder.mkdir()
+    original = config.get_app_registry()["app-x"]
+    restart = original.restart.model_copy(
+        update={"command": ["sudo", "systemctl", "restart", "api"]}
+    )
+    spec = original.model_copy(update={"site_path": folder, "restart": restart})
+    monkeypatch.setattr(check, "get_app_registry", lambda: {"app-x": spec})
+    assert check.main([]) == 0
+    out = capsys.readouterr().out
+    assert "a service started from that path does not run deployd releases" in out
+    assert "Website tab" not in out
+
+
 def test_broken_apps_config_is_an_error(env, capsys):
     (env / "apps.yaml").write_text("apps: []\n")
     config.get_app_registry.cache_clear()

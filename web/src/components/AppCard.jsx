@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { KeyRound, Pencil, Server, ShieldCheck, Snowflake, Trash2 } from 'lucide-react'
 import { useT } from '../i18n/index.js'
+import { isStaticSite } from '../lib/apps.js'
 import { ConfirmDialog } from './ConfirmDialog.jsx'
 import { useToast } from '../hooks/useToast.js'
 import { useRole } from '../hooks/useRole.js'
@@ -21,8 +22,10 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
   const tabId = useId()
   const { admin } = useRole()
   const [editing, setEditing] = useState(false)
+  // A service may record the path it runs from; only a static site has a website to connect.
+  const site = Boolean(spec.site_path) && isStaticSite(spec)
   // Connecting a website changes the server's layout, so that tab is the administrator's.
-  const website = admin && Boolean(spec.site_path)
+  const website = admin && site
   const [tab, setTab] = useState(website ? 'website' : 'releases')
   const tabs = [...(website ? ['website'] : []), 'releases', ...(spec.env_file ? ['env'] : []), 'github']
   const activeTab = tabs.includes(tab) ? tab : 'releases'
@@ -39,7 +42,7 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
   const remove = async () => {
     setRemoving(true)
     try {
-      const result = await api.removeApp(name, spec.site_path ? { confirm: name, website: removeWebsite } : null)
+      const result = await api.removeApp(name, spec.site_path ? { confirm: name, website: site ? removeWebsite : 'keep' } : null)
       if (result.status === 'queued') setNotice(t('app.removal_queued'))
       else toast({ kind: 'success', message: t('app.removed_toast', { name }) })
       onChanged()
@@ -87,14 +90,14 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
           <ConfirmDialog
             trigger={<IconButton label={t('app.remove', { name })} danger disabled={busy || removing}><Trash2 size={16} /></IconButton>}
             title={t('app.remove_title', { name })}
-            description={t(spec.site_path ? 'website.remove_description' : 'app.remove_description')}
+            description={t(site ? 'website.remove_description' : 'app.remove_description')}
             confirmLabel={t('app.remove_confirm')}
             confirmationValue={name}
             confirmationLabel={t('common.confirm_type', { value: name })}
             destructive
             onConfirm={remove}
           >
-            {spec.site_path && (
+            {site && (
               <Field label={t('website.remove_choice')} help={t('website.remove_help')}>
                 <select className={inputClass} value={removeWebsite} onChange={(event) => setRemoveWebsite(event.target.value)}>
                   <option value="restore">{t('website.remove_restore')}</option>

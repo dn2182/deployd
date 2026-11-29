@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Local path for services and .env line endings (November 2026)
+
+- A service can record the path it runs from (Local path), the same way a
+  static site records its site path. The status card shows whether it still
+  links to `current`, and a deploy and `deployd check` warn when it does not.
+  deployd never creates or changes that path, and the Website connection tab
+  stays for static sites only.
+- The .env editor opens files with Windows line endings as fields instead of
+  plain text. Saving such a file rewrites it with plain line endings.
+
 ### Team access (November 2026)
 
 - Optional member accounts limited to chosen applications. Members sign in
