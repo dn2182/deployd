@@ -51,8 +51,10 @@ function Review({ review, t }) {
 }
 
 // Lines that are not assignments (comments, blanks, continuation lines) are kept verbatim.
+// Windows and old Mac line endings are split like the server does on save; left in place,
+// the trailing \r stops a line from matching and it shows as text instead of a field.
 function toRows(text) {
-  const lines = text.split('\n')
+  const lines = text.split(/\r\n|\r|\n/)
   if (lines.at(-1) === '') lines.pop()
   return lines.map((raw) => {
     const match = raw.trimStart().startsWith('#') ? null : raw.match(ASSIGNMENT)

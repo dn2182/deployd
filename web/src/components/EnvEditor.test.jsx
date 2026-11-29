@@ -68,6 +68,24 @@ describe('env editor', () => {
     expect(screen.queryByLabelText('Value of DB_PASSWORD')).not.toBeInTheDocument()
   })
 
+  it('opens a file with Windows line endings as editable fields and saves it with plain ones', async () => {
+    const content = '# database\r\nDB_PASSWORD=hunter2\r\nAPI_URL=https://api.example.com'
+    const call = backend({ 'GET /admin/apps/api/env/content': { ...STATUS, content, sha256: 'c'.repeat(64) } })
+    setup(call)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open file' }))
+    expect(await screen.findByLabelText('Value of DB_PASSWORD')).toHaveValue('hunter2')
+    expect(screen.getByLabelText('Value of API_URL')).toHaveValue('https://api.example.com')
+    fireEvent.click(screen.getByRole('button', { name: 'Save file' }))
+    await screen.findByRole('alertdialog')
+    expect(call).toHaveBeenCalledWith('/admin/apps/api/env/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        content: '# database\nDB_PASSWORD=hunter2\nAPI_URL=https://api.example.com\n',
+        expected_sha256: 'c'.repeat(64),
+      }),
+    })
+  })
+
   it('adds and removes variables, and static sites do not restart by default', async () => {
     const { call, onChanged } = setup(backend(), { restart: { command: ['/usr/bin/test', '-s', '/srv/x/index.html'] } })
     fireEvent.click(await screen.findByRole('button', { name: 'Open file' }))
