@@ -492,6 +492,26 @@ def test_uninstall_detects_configured_apps_without_running_checkout_code(
     assert (result.returncode == 0) is configured
 
 
+@pytest.mark.parametrize("owned_by_runner", [True, False])
+def test_update_hands_the_checkout_to_whoever_runs_it(tmp_path, owned_by_runner):
+    owner = "$EUID" if owned_by_runner else "4242"
+    result = run_function(
+        "install-ubuntu.sh",
+        f"""
+      stat() {{ case "$2" in %u) echo {owner} ;; *) echo someone ;; esac; }}
+      sudo() {{ echo "sudo $*"; }}
+      adopt_checkout "{tmp_path}"; echo continued
+    """,
+    )
+    assert "continued" in result.stdout, result.stderr
+    if owned_by_runner:
+        assert "sudo" not in result.stdout
+    else:
+        assert "sudo chown -R -h --from=4242 " in result.stdout
+        assert result.stdout.splitlines()[0].endswith(str(tmp_path))
+        assert "Taking over" in result.stderr
+
+
 @pytest.mark.parametrize(("mode", "ok"), [("install", True), ("update", False)])
 def test_dirty_checkout_blocks_only_updates(tmp_path, mode, ok):
     import os

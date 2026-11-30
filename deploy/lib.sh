@@ -49,6 +49,20 @@ require_normal_linux_user() {
   command -v sudo >/dev/null 2>&1 || die "sudo is required for system configuration"
 }
 
+# git and the installer only work for the owner of the checkout, so whoever runs
+# the update becomes the owner. Only the previous owner's files change hands,
+# which leaves root-owned files such as .env alone.
+adopt_checkout() {
+  local repo_root=$1 owner
+  owner=$(stat -c '%u' "$repo_root")
+  [[ $owner -ne ${EUID} ]] || return 0
+  [[ ${EUID} -ne 0 ]] || die "run this update as a normal user with sudo, not as root"
+  [[ ! -L $repo_root ]] || die "the checkout must not be a symbolic link"
+  printf 'Taking over %s from %s for %s.\n' "$repo_root" "$(stat -c '%U' "$repo_root")" "$(id -un)" >&2
+  sudo chown -R -h --from="$owner" "$(id -u):$(id -g)" "$repo_root" ||
+    die "could not take over $repo_root"
+}
+
 # Answers "yes" when DEPLOYD_INSTALL_YES=1, otherwise asks; default is "no".
 confirm() {
   local prompt=$1 answer
