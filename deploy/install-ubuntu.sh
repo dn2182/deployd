@@ -738,8 +738,10 @@ write_nginx_config() {
     unlink "$candidate"
     die "$NGINX_LINK points to a different site"
   fi
+  # The copy to roll back to lives outside the Nginx folders and is removed
+  # once Nginx runs the new file, so no backup is ever left beside the sites.
   if sudo test -f "$NGINX_SITE"; then
-    backup="${NGINX_SITE}.backup.$(date -u +%Y%m%dT%H%M%SZ)"
+    backup=$(sudo mktemp /tmp/deployd-nginx-previous.XXXXXX)
     sudo cp -a "$NGINX_SITE" "$backup"
   fi
 
@@ -753,6 +755,7 @@ write_nginx_config() {
   if ! sudo nginx -t; then
     if [[ -n $backup ]]; then
       sudo cp -a "$backup" "$NGINX_SITE"
+      sudo rm -f -- "$backup"
     else
       sudo unlink "$NGINX_SITE"
     fi
@@ -765,6 +768,7 @@ write_nginx_config() {
   if ! activate_nginx; then
     if [[ -n $backup ]]; then
       sudo cp -a "$backup" "$NGINX_SITE"
+      sudo rm -f -- "$backup"
     else
       sudo unlink "$NGINX_SITE"
     fi
@@ -775,7 +779,9 @@ write_nginx_config() {
     die "Nginx activation failed; the previous configuration was restored"
   fi
   sudo systemctl enable nginx
-  prune_privileged_files "$(dirname -- "$NGINX_SITE")" 3 'deployd.backup.*'
+  [[ -z $backup ]] || sudo rm -f -- "$backup"
+  # Earlier versions kept their backups in sites-available.
+  prune_privileged_files "$(dirname -- "$NGINX_SITE")" 0 'deployd.backup.*'
 }
 
 install_service() {

@@ -419,6 +419,55 @@ def test_prune_keeps_newest_files_by_name(tmp_path):
     ]
 
 
+NGINX_WRITE_STUBS = """
+      render_nginx_config() { echo candidate >"$1"; }
+      readlink() { echo "$NGINX_SITE"; }
+      sudo() {
+        echo "$*" >>"$LOG"
+        case "$1" in
+          test) [[ $2 != -L || $3 == "$NGINX_LINK" ]] ;;
+          mktemp) "$@" ;;
+          rm) [[ $4 != /tmp/deployd-nginx-previous.* ]] || "$@" ;;
+          find) echo "$2/deployd.backup.20240101T000000Z" ;;
+          nginx) return "$NGINX_RESULT" ;;
+          *) return 0 ;;
+        esac
+      }
+      systemctl() { return 0; }
+"""
+
+
+def nginx_write(tmp_path, nginx_result):
+    log = tmp_path / "sudo.log"
+    result = run_function(
+        "install-ubuntu.sh",
+        f'LOG="{log}"; NGINX_RESULT={nginx_result}\n{NGINX_WRITE_STUBS}\n'
+        "write_nginx_config /opt/deployd deployd.example.com 127.0.0.1 844",
+    )
+    return result, log.read_text().splitlines()
+
+
+def test_nginx_backup_is_outside_nginx_and_removed_after_reload(tmp_path):
+    result, calls = nginx_write(tmp_path, 0)
+    assert result.returncode == 0, result.stderr
+    backup = next(c.split()[-1] for c in calls if c.startswith("cp -a "))
+    assert backup.startswith("/tmp/deployd-nginx-previous.")
+    assert not Path(backup).exists()
+    assert calls.index(f"rm -f -- {backup}") > calls.index("systemctl reload nginx")
+    assert "rm -f -- /etc/nginx/sites-available/deployd.backup.20240101T000000Z" in calls
+    assert not any(c.startswith(("cp ", "install ")) and "deployd.backup" in c for c in calls)
+
+
+def test_nginx_backup_is_restored_then_removed_when_nginx_rejects(tmp_path):
+    result, calls = nginx_write(tmp_path, 1)
+    assert result.returncode != 0
+    assert "previous configuration was restored" in result.stderr
+    backup = next(c.split()[-1] for c in calls if c.startswith("cp -a /etc/nginx"))
+    restore = calls.index(f"cp -a {backup} /etc/nginx/sites-available/deployd")
+    assert calls.index(f"rm -f -- {backup}") > restore
+    assert "systemctl reload nginx" not in calls
+
+
 def test_uninstall_parses_purge_flag():
     result = run_function("uninstall-ubuntu.sh", 'parse_args --purge; echo "purge=$purge"')
     assert result.returncode == 0 and "purge=true" in result.stdout

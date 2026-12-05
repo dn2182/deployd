@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### No Nginx backups left in sites-available (December 2026)
+
+- The installer keeps the previous Nginx site outside the Nginx folders while
+  it tests the new one and deletes it once Nginx has reloaded, or after
+  restoring it when Nginx rejects the new file. `deployd.backup.*` files left
+  in `sites-available` by earlier versions are removed on the next update.
+
 ### Local site path for every application, and .env line endings (November 2026)
 
 - A service can record the path it runs from as its Local site path, the
