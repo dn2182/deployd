@@ -98,6 +98,20 @@ CREATE INDEX ix_deploys_active ON deploys(app) WHERE status IN ('queued', 'runni
 DROP INDEX IF EXISTS ix_audit_at;
 """,
     ),
+    (
+        4,
+        """
+-- One deploy key per member, for deploys signed from their own machine. HMAC needs
+-- the secret itself, so unlike passwords and sessions it cannot be stored hashed.
+CREATE TABLE deploy_keys (
+    key_id       TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    secret       TEXT NOT NULL,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    last_used_at TEXT
+) WITHOUT ROWID;
+""",
+    ),
 ]
 SCHEMA_VERSION = _MIGRATIONS[-1][0]
 
@@ -581,7 +595,8 @@ class Store:
             users = c.execute(
                 "SELECT u.id, u.username, u.disabled, u.created_at, u.last_login_at, "
                 "(SELECT count(*) FROM sessions s WHERE s.user_id = u.id "
-                " AND s.expires_at > datetime('now')) AS sessions "
+                " AND s.expires_at > datetime('now')) AS sessions, "
+                "(SELECT k.created_at FROM deploy_keys k WHERE k.user_id = u.id) AS deploy_key "
                 "FROM users u ORDER BY u.username"
             ).fetchall()
             assigned: dict[int, list[str]] = {}
@@ -594,6 +609,7 @@ class Store:
                     "created_at": user["created_at"],
                     "last_login_at": user["last_login_at"],
                     "sessions": user["sessions"],
+                    "deploy_key": user["deploy_key"],
                     "apps": assigned.get(user["id"], []),
                 }
                 for user in users
@@ -653,6 +669,64 @@ class Store:
         """A removed application must not grant access again if its name is reused."""
         with self._conn() as c:
             c.execute("DELETE FROM user_apps WHERE app = ?", (app,))
+
+    # --- deploy keys ----------------------------------------------------
+    def set_deploy_key(self, username: str, key_id: str, secret: str) -> dict | None:
+        """Replaces the member's key, so the previous one stops working; None for an unknown user."""
+        with self._conn() as c:
+            row = c.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
+            if row is None:
+                return None
+            c.execute("DELETE FROM deploy_keys WHERE user_id = ?", (row["id"],))
+            c.execute(
+                "INSERT INTO deploy_keys (key_id, user_id, secret) VALUES (?, ?, ?)",
+                (key_id, row["id"], secret),
+            )
+        return self.deploy_key_info(username)
+
+    def deploy_key_info(self, username: str) -> dict | None:
+        """What can be shown about a member's key; never the secret."""
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT k.key_id, k.created_at, k.last_used_at FROM deploy_keys k "
+                "JOIN users u ON u.id = k.user_id WHERE u.username = ?",
+                (username,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def delete_deploy_key(self, username: str) -> bool:
+        with self._conn() as c:
+            return (
+                c.execute(
+                    "DELETE FROM deploy_keys WHERE user_id = "
+                    "(SELECT id FROM users WHERE username = ?)",
+                    (username,),
+                ).rowcount
+                == 1
+            )
+
+    def deploy_key_user(self, key_id: str) -> dict | None:
+        """The enabled member behind a deploy key, with its secret and assigned apps."""
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT u.id, u.username, k.secret FROM deploy_keys k "
+                "JOIN users u ON u.id = k.user_id WHERE k.key_id = ? AND u.disabled = 0",
+                (key_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            apps = c.execute("SELECT app FROM user_apps WHERE user_id = ?", (row["id"],)).fetchall()
+            return {
+                "username": row["username"],
+                "secret": row["secret"],
+                "apps": frozenset(app["app"] for app in apps),
+            }
+
+    def touch_deploy_key(self, key_id: str) -> None:
+        with self._conn() as c:
+            c.execute(
+                "UPDATE deploy_keys SET last_used_at = datetime('now') WHERE key_id = ?", (key_id,)
+            )
 
     # --- sessions -------------------------------------------------------
     def create_session(self, user_id: int, token_hash: str, ttl_seconds: int) -> str:

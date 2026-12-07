@@ -20,6 +20,7 @@ from .security import constant_time_equal
 
 SESSION_HEADER = "x-deployd-session"
 SESSION_TTL_SECONDS = 12 * 3600
+DEPLOY_KEY_HEADER = "x-deploy-key"
 USERNAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{1,31}$"
 MIN_PASSWORD_CHARS = 12
 MAX_PASSWORD_BYTES = 256
@@ -87,6 +88,12 @@ def password_problem(password: str) -> str | None:
 
 def generate_password() -> str:
     return secrets.token_urlsafe(18)
+
+
+def generate_deploy_key() -> tuple[str, str]:
+    """A key id and its secret. The id is the secret's prefix, so one value is all a member keeps."""
+    key_id = "dk_" + secrets.token_hex(8)
+    return key_id, f"{key_id}_{secrets.token_urlsafe(32)}"
 
 
 def token_hash(token: str) -> str:

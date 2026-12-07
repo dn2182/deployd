@@ -13,6 +13,13 @@ class DeployRequest(BaseModel):
     triggered_by: str = Field(min_length=1, max_length=200)
 
 
+class ReleaseDeployRequest(BaseModel):
+    """A member's request, signed with their deploy key: the release names the artifact."""
+
+    app: str = Field(pattern=APP_NAME_PATTERN)
+    tag: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/+-]{0,199}$")
+
+
 class DeployStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"

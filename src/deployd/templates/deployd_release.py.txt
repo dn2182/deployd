@@ -2,28 +2,44 @@
 """Build an app and publish its deployd artifact as a GitHub release, without GitHub Actions.
 
 For when Actions cannot run. It does on your machine what the workflow's build
-and publish jobs do, then you start the deploy in deployd: open the app, Deploy
-a release, Refresh, Deploy.
+and publish jobs do, then deploys the release to every deployd node listed in
+.deployd/<app>.env, one after another, stopping at the first that fails.
 
-    python3 scripts/deployd_release.py [app] [--dry-run] [--no-build]
+    python3 scripts/deployd_release.py [app] [--only NODE] [--no-deploy] [--dry-run] [--no-build]
+
+.deployd/<app>.env holds one address and one member deploy key per node. Create
+the key in deployd (open the app, Deploy a release) and paste the lines it shows:
+
+    DEPLOYD_URL_NODE1=https://deploy1.example.com
+    DEPLOYD_SECRET_NODE1=dk_...
+
+Keep that file out of git; the script refuses to run otherwise. Without it the
+release is only published, and you start the deploy in deployd yourself: open
+the app, Deploy a release, Refresh, Deploy.
 
 Stdlib only. Needs git, and the GitHub CLI (gh) signed in with write access to
 the repository. Reads .deployd/<app>.json, which comes with this file in the
 setup ZIP. Run it from a clean checkout whose commit is already pushed.
-Exit code: 0 published (or already published), 1 failed, 2 bad invocation.
+Exit code: 0 published and deployed, 1 failed, 2 bad invocation.
 """
 
 import argparse
 import gzip
 import hashlib
+import hmac
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
 from pathlib import Path
 
 ASSET = "deployd-artifact.tar.gz"
@@ -47,6 +63,22 @@ ROOT_ONLY = {
     ".deployd",
     "scripts/notify_deploy.py",
     "scripts/deployd_release.py",
+}
+
+# A member deploy key: its id, then the secret. deployd shows it once, when it is created.
+KEY = re.compile(r"^(dk_[0-9a-f]{16})_\S{32,}$")
+NODE_URL = re.compile(r"^DEPLOYD_URL(?:_([A-Z0-9][A-Z0-9_]*))?$")
+# CDNs such as Cloudflare block the default "Python-urllib" agent before deployd sees the request.
+USER_AGENT = "deployd-release/1.0 (+https://github.com/dn2182/deployd)"
+# Transient upstream/proxy statuses (429, 502-504, Cloudflare 520-524) are retried with backoff.
+RETRY_STATUSES = {429, 502, 503, 504, 520, 521, 522, 523, 524}
+ATTEMPTS = 5
+TERMINAL = {
+    "succeeded": "deployed",
+    "failed": "deploy failed",
+    "rolled_back": "deploy failed and was rolled back",
+    "superseded": "superseded by a newer deploy of the same app",
+    "cancelled": "cancelled by an operator",
 }
 
 
@@ -101,6 +133,121 @@ def published(repository, tag, root):
     if result.returncode != 0:
         return None
     return any(asset.get("name") == ASSET for asset in json.loads(result.stdout)["assets"])
+
+
+def load_nodes(root, path, only):
+    """The nodes to deploy to, in file order, as (name, url, secret). Empty without a file."""
+    if not path.is_file():
+        if only:
+            raise Stop(f"{path} does not exist; --only needs the nodes listed there")
+        return []
+    inside = root in path.resolve().parents
+    if inside and subprocess.run(["git", "check-ignore", "-q", str(path)], cwd=root).returncode:
+        raise Stop(f"{path} holds deploy keys and git does not ignore it; add it to .gitignore")
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, separator, value = line.strip().removeprefix("export ").partition("=")
+        if separator and not key.startswith("#"):
+            values[key.strip()] = value.strip().strip("'\"")
+    nodes = []
+    for key, url in values.items():
+        match = NODE_URL.fullmatch(key)
+        if not match:
+            continue
+        name = (match.group(1) or "default").lower()
+        secret = values.get(key.replace("URL", "SECRET", 1), "")
+        if not url.startswith(("https://", "http://")):
+            raise Stop(f"{key} in {path.name} must be an http(s) address")
+        if not KEY.fullmatch(secret):
+            raise Stop(
+                f"{key.replace('URL', 'SECRET', 1)} in {path.name} is missing or is not a member "
+                "deploy key (dk_...); create one in deployd: the app, Deploy a release"
+            )
+        nodes.append((name, url.rstrip("/"), secret))
+    if not nodes:
+        raise Stop(
+            f"{path.name} lists no node; it needs DEPLOYD_URL_<NODE> and DEPLOYD_SECRET_<NODE>"
+        )
+    names = [name for name, _, _ in nodes]
+    unknown = [name for name in only if name.lower() not in names]
+    if unknown:
+        raise Stop(f"unknown node {', '.join(unknown)}; {path.name} has: {', '.join(names)}")
+    wanted = {name.lower() for name in only}
+    return [node for node in nodes if not wanted or node[0] in wanted]
+
+
+def http(url, body=None, headers=None):
+    """One JSON request to deployd, retried while the failure looks transient."""
+    for attempt in range(1, ATTEMPTS + 1):
+        request = urllib.request.Request(
+            url, data=body, headers={"User-Agent": USER_AGENT, **(headers or {})}
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            text = exc.read().decode(errors="replace")
+            try:
+                text = json.loads(text)["detail"]
+            except (ValueError, KeyError, TypeError):
+                text = text.strip()[:200]
+            reason = f"deployd answered HTTP {exc.code}: {text}"
+            if exc.code not in RETRY_STATUSES:
+                raise Stop(reason) from exc
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            reason = f"deployd could not be reached ({exc.__class__.__name__})"
+        if attempt == ATTEMPTS:
+            raise Stop(reason)
+        delay = 2 ** (attempt - 1)
+        print(f"  retry {attempt}/{ATTEMPTS - 1} in {delay}s: {reason}", file=sys.stderr)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def deploy_node(app, tag, url, secret, timeout=600, poll=3):
+    """Ask one node to deploy the release and wait for it. True when it deployed."""
+    body = json.dumps({"app": app, "tag": tag}).encode()
+    timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
+    message = timestamp.encode() + b"." + nonce.encode() + b"." + body
+    headers = {
+        "Content-Type": "application/json",
+        "X-Deploy-Key": KEY.fullmatch(secret).group(1),
+        "X-Deploy-Timestamp": timestamp,
+        "X-Deploy-Nonce": nonce,
+        "X-Deploy-Signature": "sha256="
+        + hmac.new(secret.encode(), message, hashlib.sha256).hexdigest(),
+    }
+    # Identical signed retries are idempotent and return the original deploy.
+    deploy_id = http(f"{url}/deploys", body, headers)["deploy_id"]
+    print(f"  deploy {deploy_id} accepted", flush=True)
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status = http(f"{url}/deploys/{deploy_id}")
+        if status["status"] in TERMINAL:
+            for step in status.get("steps") or []:
+                print(f"  {step['step']}: {step['status']}")
+            print(f"  {status['status']} ({TERMINAL[status['status']]})")
+            return status["status"] == "succeeded"
+        time.sleep(poll)
+    print(f"  still running after {timeout}s; follow it in deployd", file=sys.stderr)
+    return False
+
+
+def deploy_all(app, tag, nodes, timeout):
+    for index, (name, url, secret) in enumerate(nodes):
+        print(f"{name}: {url}", flush=True)
+        try:
+            deployed = deploy_node(app, tag, url, secret, timeout)
+        except Stop as exc:
+            print(f"  error: {exc}", file=sys.stderr)
+            deployed = False
+        if not deployed:
+            left = [later[0] for later in nodes[index + 1 :]]
+            if left:
+                print(f"Stopped. Not deployed to: {', '.join(left)}.", file=sys.stderr)
+            return 1
+    print(f"Deployed {tag} to {len(nodes)} node(s).")
+    return 0
 
 
 def build(config, project):
@@ -175,10 +322,25 @@ def package(source, entries, target):
     return digest.hexdigest()
 
 
+def finish(app, tag, nodes, timeout):
+    if nodes:
+        return deploy_all(app, tag, nodes, timeout)
+    print(f"Deploy it in deployd: {app} > Deploy a release > Refresh > Deploy.")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("app", nargs="?", help="app name, when the repository has several")
     parser.add_argument("--dry-run", action="store_true", help="build and package, publish nothing")
+    parser.add_argument(
+        "--no-deploy", action="store_true", help="publish only; deploy from deployd"
+    )
+    parser.add_argument(
+        "--only", action="append", default=[], metavar="NODE", help="deploy to this node only"
+    )
+    parser.add_argument("--env", metavar="FILE", help="nodes file; default .deployd/<app>.env")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds to wait for each node")
     parser.add_argument(
         "--no-build", action="store_true", help="package the output folder as it is"
     )
@@ -189,13 +351,16 @@ def main(argv=None):
         app, repository = config["app"], config["repository"]
         if not args.dry_run and not shutil.which("gh"):
             raise Stop("the GitHub CLI (gh) is not installed; see https://cli.github.com")
+        nodes = []
+        if not args.no_deploy and not args.dry_run:
+            path = Path(args.env).resolve() if args.env else root / ".deployd" / f"{app}.env"
+            nodes = load_nodes(root, path, args.only)
         sha = check_checkout(root)
         tag = f"deploy-{app}-{sha}"
         exists = None if args.dry_run else published(repository, tag, root)
         if exists:
             print(f"{app} {sha[:12]} is already published as {tag}.")
-            print(f"Deploy it in deployd: {app} > Deploy a release.")
-            return 0
+            return finish(app, tag, nodes, args.timeout)
         project = root / config["project_dir"]
         if not args.no_build:
             build(config, project)
@@ -234,8 +399,7 @@ def main(argv=None):
         finally:
             shutil.rmtree(folder, ignore_errors=True)
         print(f"Published {tag}.")
-        print(f"Deploy it in deployd: {app} > Deploy a release > Refresh > Deploy.")
-        return 0
+        return finish(app, tag, nodes, args.timeout)
     except Stop as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

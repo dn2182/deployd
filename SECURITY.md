@@ -35,7 +35,13 @@ response within a few days.
   with the admin token. A member can start a deploy of a release artifact, but
   only one published in the application's own GitHub repository and checked
   against the checksum GitHub recorded, which is no more than a push to the
-  deployment branch already allows. A member gets the same answer for an application they
+  deployment branch already allows. A member can also create one deploy key to
+  start such a deploy from their own machine. The request it signs names a
+  release, never a URL or a checksum, so the key grants nothing beyond that
+  same deploy. The key is an HMAC secret and is therefore stored as it is in
+  the state database, not hashed; it is shown once, replaced when a new one is
+  created, revocable by the administrator, and dead as soon as the member is
+  disabled, removed or unassigned from the application. A member gets the same answer for an application they
   cannot use and for one that does not exist. Passwords are stored as scrypt
   hashes, sessions as hashes of a random token that expire after 12 hours, and
   five wrong passwords lock a username for 15 minutes on top of the Nginx

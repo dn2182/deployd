@@ -71,6 +71,8 @@ export function createApi(call) {
     updateMember: (username, changes) =>
       call(`/admin/users/${encodeURIComponent(username)}`, { method: 'PATCH', body: JSON.stringify(changes) }),
     deleteMember: (username) => call(`/admin/users/${encodeURIComponent(username)}`, { method: 'DELETE' }),
+    revokeDeployKey: (username) =>
+      call(`/admin/users/${encodeURIComponent(username)}/deploy-key`, { method: 'DELETE' }),
     changePassword: (credentials) => call('/admin/account/password', post(credentials)),
     apps: () => call('/admin/apps'),
     deploys: ({ limit = 50, offset = 0, app: appName, status } = {}) =>

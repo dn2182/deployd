@@ -44,8 +44,10 @@ def test_generated_presets(kind):
         "scripts/notify_deploy.py",
         "scripts/deployd_release.py",
         ".deployd/bluedatos.json",
+        ".deployd/.gitignore",
         "DEPLOYD-SETUP.md",
     }
+    assert archive.read(".deployd/.gitignore") == b"*.env\n"
     assert (
         archive.read("scripts/deployd_release.py")
         == (ROOT / "examples/deployd_release.py").read_bytes()

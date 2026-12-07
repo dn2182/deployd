@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Deploy to every server from your machine (December 2026)
+
+- A member can create a deploy key in **Deploy a release**. With the keys of
+  each server in `.deployd/<app>.env`, `scripts/deployd_release.py` deploys
+  the release to every server after publishing it, one after another, and
+  stops at the first that fails. `--only NODE` and `--no-deploy` narrow it.
+- The signed request names a release; the server still takes the artifact
+  and its checksum from GitHub. The deploy is recorded as `manual:<user>` and
+  works only for the applications assigned to that member.
+- One key per member per server. A new key replaces the previous one, the
+  administrator can revoke it in Team access, and it stops working when the
+  member is disabled, removed or unassigned. It is separate from the app's
+  signing secret used by GitHub Actions.
+- The state database moves to schema 4 on the first start. Download the
+  setup ZIP again: it now carries `.deployd/.gitignore` and the new script.
+
 ### Deploy without GitHub Actions (December 2026)
 
 - New **Deploy a release** tab on every app with a GitHub repository. It

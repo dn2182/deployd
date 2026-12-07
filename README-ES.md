@@ -43,13 +43,14 @@ Lo que obtienes:
 2. [Instalación en Ubuntu](#instalación-en-ubuntu)
 3. [Registrar una aplicación](#registrar-una-aplicación)
 4. [Conectar GitHub Actions](#conectar-github-actions)
-5. [Salir a producción: conectar el sitio web](#salir-a-producción-conectar-el-sitio-web)
-6. [Ajustes de la app: archivos .env](#ajustes-de-la-app-archivos-env)
-7. [Acceso del equipo](#acceso-del-equipo)
-8. [Operación](#operación)
-9. [Migraciones de base de datos](#migraciones-de-base-de-datos)
-10. [Referencia](#referencia)
-11. [Desarrollo local](#desarrollo-local)
+5. [Desplegar sin GitHub Actions](#desplegar-sin-github-actions)
+6. [Salir a producción: conectar el sitio web](#salir-a-producción-conectar-el-sitio-web)
+7. [Ajustes de la app: archivos .env](#ajustes-de-la-app-archivos-env)
+8. [Acceso del equipo](#acceso-del-equipo)
+9. [Operación](#operación)
+10. [Migraciones de base de datos](#migraciones-de-base-de-datos)
+11. [Referencia](#referencia)
+12. [Desarrollo local](#desarrollo-local)
 
 ## Cómo funciona
 
@@ -262,7 +263,7 @@ Qué hace el workflow:
 - Un run manual tiene la opción `dry_run`, que compila sin desplegar.
   Descomenta la línea `environment:` para exigir una aprobación.
 
-### Desplegar sin GitHub Actions
+## Desplegar sin GitHub Actions
 
 Cuando Actions no puede correr (una caída, minutos agotados, facturación), no
 hay que cambiar nada más. GitHub Releases sigue funcionando, así que el
@@ -290,9 +291,48 @@ esto existiera. Desplegar un release lista los artefactos publicados en el
 repositorio de la app, también los que publicó Actions, así que sirve como
 "desplegar este build aquí" en cualquier momento. El artefacto solo puede
 venir de ese repositorio, y deployd lo compara con el checksum que GitHub
-registró para el asset. Con varios servidores, presiona Desplegar en cada
-uno. El build usa tu toolchain local: mantén sus versiones cerca de las del
-workflow.
+registró para el asset. El build usa tu toolchain local: mantén sus
+versiones cerca de las del workflow.
+
+### Desplegar en todos los servidores desde el script
+
+Con varios servidores, presionar Desplegar en cada uno cansa. Un miembro
+puede dejar que el script lo haga:
+
+1. En la administración, en cada servidor, abre la app, **Desplegar un
+   release**, y presiona **Crear mi deploy key**. La key se muestra una sola
+   vez, como dos líneas listas para pegar.
+2. Guarda las líneas de cada servidor en `.deployd/<app>.env` dentro del
+   checkout:
+
+   ```bash
+   DEPLOYD_URL_NODE1=https://deploy1.example.com
+   DEPLOYD_SECRET_NODE1=dk_...
+   DEPLOYD_URL_NODE2=https://deploy2.example.com
+   DEPLOYD_SECRET_NODE2=dk_...
+   ```
+
+   El ZIP de configuración trae `.deployd/.gitignore`, que mantiene ese
+   archivo fuera de git. El script se niega a correr si git no lo ignora.
+3. Ejecuta el mismo comando. Después de publicar, le pide a cada servidor
+   del archivo que despliegue el release, uno tras otro, espera el resultado
+   y se detiene en el primer servidor que falle. `--only NODE2` despliega en
+   un solo servidor, `--no-deploy` solo publica.
+
+Una deploy key pertenece a un miembro en un servidor. Los deploys hechos con
+ella quedan registrados con el nombre del miembro y solo funcionan para las
+aplicaciones que tiene asignadas. La solicitud nombra un release, nunca una
+URL: el servidor sigue tomando el artefacto y su checksum de GitHub. Un
+miembro tiene una key por servidor; crear una nueva la reemplaza, y el
+administrador puede revocarla en Acceso del equipo. Deshabilitar o eliminar
+al miembro también la termina. El administrador no tiene deploy key; crea
+una cuenta de miembro para ti si quieres usarla. Estas keys son
+independientes del secreto de firma de la app que usa GitHub Actions, así que
+rotar uno nunca afecta al otro.
+
+Las opciones del script, el formato del archivo de nodos, la petición firmada
+y el significado de cada error están en
+[docs/manual-deploy.md](docs/manual-deploy.md) (en inglés).
 
 ## Salir a producción: conectar el sitio web
 
@@ -460,6 +500,11 @@ firmada devuelve el mismo id. Una firma inválida o una app desconocida
 responden `401`, una app congelada `423`, un archivo de fuera del repositorio
 de la app `403`.
 
+La deploy key de un miembro firma otro body en el mismo endpoint, con un
+header adicional `X-Deploy-Key`: `{"app": "...", "tag": "..."}`. Nombra un
+release y el servidor toma la URL y el checksum de GitHub. Ver
+[docs/manual-deploy.md](docs/manual-deploy.md#request-contract).
+
 ### Rutas
 
 | Ruta | Contenido |
@@ -515,7 +560,7 @@ src/deployd/        API, worker de deploys, store SQLite, comandos migrate y che
 web/                UI de administración (React, Vite, Tailwind)
 deploy/             instalador, actualizador y desinstalador Ubuntu, unidad systemd, helpers root
 examples/           workflow de referencia y el script notificador
-docs/               conexión de sitios y layout de releases en detalle
+docs/               conexión de sitios, layout de releases y deploys manuales en detalle
 tests/              pytest para API, worker e instalador; web/ usa vitest
 ```
 

@@ -40,13 +40,14 @@ What that gives you:
 2. [Install on Ubuntu](#install-on-ubuntu)
 3. [Register an application](#register-an-application)
 4. [Connect GitHub Actions](#connect-github-actions)
-5. [Go live: connect the website](#go-live-connect-the-website)
-6. [App settings: .env files](#app-settings-env-files)
-7. [Team access](#team-access)
-8. [Operate](#operate)
-9. [Database migrations](#database-migrations)
-10. [Reference](#reference)
-11. [Local development](#local-development)
+5. [Deploy without GitHub Actions](#deploy-without-github-actions)
+6. [Go live: connect the website](#go-live-connect-the-website)
+7. [App settings: .env files](#app-settings-env-files)
+8. [Team access](#team-access)
+9. [Operate](#operate)
+10. [Database migrations](#database-migrations)
+11. [Reference](#reference)
+12. [Local development](#local-development)
 
 ## How it works
 
@@ -253,7 +254,7 @@ What the workflow does:
 - A manual run has a `dry_run` option that builds without deploying.
   Uncomment the `environment:` line to require an approval.
 
-### Deploy without GitHub Actions
+## Deploy without GitHub Actions
 
 When Actions cannot run (an outage, no minutes left, billing), nothing else
 has to change. GitHub Releases still work, so the artifact is published by
@@ -279,9 +280,45 @@ download it again for an app set up before this existed. Deploy a release
 lists the artifacts published in the app's own repository, also the ones
 Actions published, so it works as "deploy this build here" at any time.
 The artifact can only come from that repository, and deployd checks it
-against the checksum GitHub recorded for the asset. With several servers,
-press Deploy on each one. The build uses your local toolchain: keep its
-versions close to the workflow's.
+against the checksum GitHub recorded for the asset. The build uses your
+local toolchain: keep its versions close to the workflow's.
+
+### Deploy to every server from the script
+
+With several servers, pressing Deploy on each one gets old. A member can let
+the script do it:
+
+1. In management, on each server, open the app, **Deploy a release**, and
+   press **Create my deploy key**. The key is shown once, as two lines ready
+   to paste.
+2. Save the lines of every server in `.deployd/<app>.env` in the checkout:
+
+   ```bash
+   DEPLOYD_URL_NODE1=https://deploy1.example.com
+   DEPLOYD_SECRET_NODE1=dk_...
+   DEPLOYD_URL_NODE2=https://deploy2.example.com
+   DEPLOYD_SECRET_NODE2=dk_...
+   ```
+
+   The setup ZIP carries `.deployd/.gitignore`, which keeps that file out of
+   git. The script refuses to run when git does not ignore it.
+3. Run the same command. After publishing, it asks each server in the file
+   to deploy the release, one after another, waits for the result and stops
+   at the first server that fails. `--only NODE2` deploys to one server,
+   `--no-deploy` only publishes.
+
+A deploy key belongs to one member on one server. Deploys made with it are
+recorded under the member's name and work only for the applications assigned
+to them. The request names a release, never a URL: the server still takes
+the artifact and its checksum from GitHub. A member has one key per server;
+creating a new one replaces it, and the administrator can revoke it in Team
+access. Disabling or removing the member ends it too. The administrator has
+no deploy key; create a member account for yourself to use one. These keys
+are separate from the app's signing secret that GitHub Actions uses, so
+rotating one never affects the other.
+
+Script options, the nodes file format, the signed request and what each
+error means: [docs/manual-deploy.md](docs/manual-deploy.md).
 
 ## Go live: connect the website
 
@@ -443,6 +480,11 @@ reports `queued`, `running`, `succeeded`, `failed`, `rolled_back`,
 again returns the same id. A bad signature or unknown app answers `401`, a
 frozen app `423`, a file from outside the app's repository `403`.
 
+A member's deploy key signs a different body on the same endpoint, with an
+extra `X-Deploy-Key` header: `{"app": "...", "tag": "..."}`. It names a
+release and the server takes the URL and checksum from GitHub. See
+[docs/manual-deploy.md](docs/manual-deploy.md#request-contract).
+
 ### Paths
 
 | Path | Contents |
@@ -498,7 +540,7 @@ src/deployd/        API, deploy worker, SQLite store, migrate and check commands
 web/                management UI (React, Vite, Tailwind)
 deploy/             Ubuntu installer, updater, uninstaller, systemd unit, root helpers
 examples/           reference workflow and the notifier script
-docs/               website connection and release layout in depth
+docs/               website connection, release layout and manual deploys in depth
 tests/              pytest for API, worker and installer; web/ uses vitest
 ```
 

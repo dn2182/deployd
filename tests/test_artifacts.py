@@ -1,5 +1,11 @@
 """Deploying a published release artifact from management, without GitHub Actions."""
 
+import importlib.util
+import json
+import re
+import time
+from pathlib import Path
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +13,7 @@ from fastapi.testclient import TestClient
 from deployd import auth, config, github_releases
 from deployd.github_actions import GitHubActionsSettings
 from deployd.main import create_app
+from deployd.security import compute_signature
 
 ADMIN = {"X-Admin-Token": "a" * 32}
 PASSWORD = "correct-horse-battery"
@@ -282,3 +289,158 @@ def test_live_marks_the_artifact_of_the_current_release(client, github, tmp_path
     (tmp_path / "web" / "current").symlink_to(target)
     artifacts = client.get("/admin/apps/web/artifacts", headers=ADMIN).json()["artifacts"]
     assert [item["live"] for item in artifacts] == [True, False, False]
+
+
+# --- deploys a member signs from their own machine -------------------------------------
+
+
+def _release_script():
+    path = Path(__file__).parent.parent / "examples/deployd_release.py"
+    spec = importlib.util.spec_from_file_location("deployd_release_for_keys", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def new_key(client, session):
+    created = client.post("/admin/me/deploy-key", headers=session)
+    assert created.status_code == 201, created.text
+    return created.json()["secret"]
+
+
+def signed(client, secret, payload, *, nonce="n-1", key_id=None, sign_with=None):
+    body = json.dumps(payload).encode()
+    timestamp = str(int(time.time()))
+    headers = {
+        "X-Deploy-Key": key_id or secret[:19],
+        "X-Deploy-Timestamp": timestamp,
+        "X-Deploy-Nonce": nonce,
+        "X-Deploy-Signature": "sha256="
+        + compute_signature(sign_with or secret, timestamp, nonce, body),
+    }
+    return client.post("/deploys", content=body, headers=headers)
+
+
+def test_member_creates_replaces_and_deletes_their_deploy_key(client):
+    session = member(client)
+    assert client.get("/admin/me/deploy-key", headers=session).json() == {
+        "available": True,
+        "key": None,
+    }
+    secret = new_key(client, session)
+    assert re.fullmatch(r"dk_[0-9a-f]{16}_[A-Za-z0-9_-]{43}", secret)
+    shown = client.get("/admin/me/deploy-key", headers=session)
+    assert shown.json()["key"]["key_id"] == secret[:19] and secret not in shown.text
+    assert secret not in client.get("/admin/users", headers=ADMIN).text
+    assert client.get("/admin/users", headers=ADMIN).json()[0]["deploy_key"]
+    assert new_key(client, session) != secret
+    assert client.delete("/admin/me/deploy-key", headers=session).status_code == 200
+    assert client.delete("/admin/me/deploy-key", headers=session).status_code == 404
+    assert client.get("/admin/users", headers=ADMIN).json()[0]["deploy_key"] is None
+    assert client.post("/admin/me/deploy-key", headers=ADMIN).status_code == 409
+    assert client.get("/admin/me/deploy-key", headers=ADMIN).json()["available"] is False
+    actions = [row["action"] for row in client.get("/admin/audit", headers=ADMIN).json()]
+    assert actions.count("member.deploy_key.create") == 2 and "member.deploy_key.delete" in actions
+
+
+def test_signed_deploy_takes_url_and_checksum_from_github(client, github):
+    secret = new_key(client, member(client))
+    payload = {"app": "web", "tag": f"deploy-web-{SHA}"}
+    response = signed(client, secret, payload)
+    assert response.status_code == 202, response.text
+    deploy_id = response.json()["deploy_id"]
+    store = client.app.state.store
+    row = store.get_deploy(deploy_id)
+    assert row["triggered_by"] == "manual:dev" and row["status"] == "queued"
+    assert row["commit_sha"] == SHA and row["artifact_sha256"] == DIGEST
+    assert row["artifact_url"] == f"https://api.github.com/repos/{REPO}/releases/assets/1"
+    assert client.queued == [("web", deploy_id)]
+    audit = client.get("/admin/audit", headers=ADMIN).json()[0]
+    assert (audit["actor"], audit["action"], audit["app"]) == ("dev", "deploy.signed", "web")
+    assert store.deploy_key_info("dev")["last_used_at"]
+    # The same signed request again is the same deploy, not a second one.
+    assert signed(client, secret, payload).json()["deploy_id"] == deploy_id
+    assert len(store.list_deploys(limit=5)) == 1
+    assert signed(client, secret, {"app": "web", "tag": "v1.2.0"}).status_code == 401
+
+
+def test_signed_deploy_is_refused_without_a_valid_key_or_access(client, github):
+    session = member(client)
+    secret = new_key(client, session)
+    web = {"app": "web", "tag": f"deploy-web-{SHA}"}
+    other = "dk_" + "0" * 16 + "_" + "x" * 43
+    assert signed(client, secret, web, sign_with=other).status_code == 401
+    assert signed(client, other, web).status_code == 401
+    assert signed(client, secret, web, key_id="../x").status_code == 401
+    assert signed(client, secret, {"app": "api", "tag": f"deploy-api-{SHA}"}).status_code == 404
+    assert signed(client, secret, {"app": "nope", "tag": "v1"}).status_code == 404
+    assert signed(client, secret, {"app": "web", "tag": f"deploy-api-{SHA}"}).status_code == 404
+    assert signed(client, secret, {"app": "web", "tag": "v1.1.0"}).status_code == 409
+    full = {
+        "app": "web",
+        "commit_sha": SHA,
+        "artifact_url": "https://example.com/a",
+        "artifact_sha256": DIGEST,
+        "triggered_by": "x",
+    }
+    assert signed(client, secret, full).status_code == 422
+    # A member key never signs the CI request, which names its own URL and checksum.
+    body = json.dumps(full).encode()
+    stamp = str(int(time.time()))
+    plain = client.post(
+        "/deploys",
+        content=body,
+        headers={
+            "X-Deploy-Timestamp": stamp,
+            "X-Deploy-Nonce": "n-9",
+            "X-Deploy-Signature": "sha256=" + compute_signature(secret, stamp, "n-9", body),
+        },
+    )
+    assert plain.status_code == 401
+    assert client.post("/admin/apps/web/freeze", headers=ADMIN, json={"frozen": True}).is_success
+    assert signed(client, secret, web).status_code == 423
+    assert client.queued == [] and client.app.state.store.list_deploys(limit=5) == []
+
+
+@pytest.mark.parametrize("how", ["replaced", "revoked", "disabled", "unassigned", "deleted"])
+def test_a_key_stops_working_when_access_ends(client, github, how):
+    session = member(client)
+    secret = new_key(client, session)
+    web = {"app": "web", "tag": f"deploy-web-{SHA}"}
+    if how == "replaced":
+        new_key(client, session)
+    elif how == "revoked":
+        assert client.delete("/admin/users/dev/deploy-key", headers=ADMIN).status_code == 200
+    elif how == "disabled":
+        assert client.patch("/admin/users/dev", headers=ADMIN, json={"disabled": True}).is_success
+    elif how == "unassigned":
+        assert client.patch("/admin/users/dev", headers=ADMIN, json={"apps": ["api"]}).is_success
+    else:
+        assert client.delete("/admin/users/dev", headers=ADMIN).status_code == 200
+    assert signed(client, secret, web).status_code == (404 if how == "unassigned" else 401)
+    assert client.queued == []
+
+
+def test_release_script_signs_what_the_server_accepts(client, github, monkeypatch, capsys):
+    """The vendored script and the server must agree on the request, end to end."""
+    script = _release_script()
+    secret = new_key(client, member(client))
+    store = client.app.state.store
+
+    def http(url, body=None, headers=None):
+        path = url.removeprefix("https://node1.example.com")
+        if body is None:
+            return client.get(path).json()
+        response = client.post(path, content=body, headers=headers)
+        if response.status_code != 202:
+            raise script.Stop(f"deployd answered HTTP {response.status_code}")
+        store.set_status(response.json()["deploy_id"], "succeeded", finished=True)
+        return response.json()
+
+    monkeypatch.setattr(script, "http", http)
+    tag = f"deploy-web-{SHA}"
+    assert script.deploy_node("web", tag, "https://node1.example.com", secret, poll=0)
+    assert store.list_deploys(limit=5)[0]["triggered_by"] == "manual:dev"
+    assert "succeeded (deployed)" in capsys.readouterr().out
+    with pytest.raises(script.Stop, match="HTTP 404"):
+        script.deploy_node("api", f"deploy-api-{SHA}", "https://node1.example.com", secret, poll=0)

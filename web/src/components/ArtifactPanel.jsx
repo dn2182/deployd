@@ -3,6 +3,7 @@ import { PackageOpen } from 'lucide-react'
 import { copyText } from '../lib/clipboard.js'
 import { useT } from '../i18n/index.js'
 import { ConfirmDialog } from './ConfirmDialog.jsx'
+import DeployKey from './DeployKey.jsx'
 import When from './When.jsx'
 import { Button, EmptyState, ErrorMessage, Help, MiniBadge, Notice, Skeleton } from './ui.jsx'
 
@@ -112,6 +113,9 @@ export default function ArtifactPanel({ name, call, onChanged }) {
           <code className="break-all rounded bg-surface-soft px-2 py-1 font-mono text-[11px] text-text-strong">{command}</code>
           <Button size="small" onClick={copyCommand}>{t(copied ? 'app.copied' : 'app.copy')}</Button>
         </div>
+      </div>
+      <div className="border-t border-border-subtle pt-4">
+        <DeployKey name={name} call={call} deployUrl={data?.deploy_url} />
       </div>
     </section>
   )

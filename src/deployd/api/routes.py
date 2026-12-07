@@ -1,15 +1,18 @@
 import hashlib
 import logging
+import re
 
 from fastapi import APIRouter, Header, HTTPException, Request
 
-from ..auth import optional_principal
+from .. import github_releases
+from ..auth import DEPLOY_KEY_HEADER, optional_principal
 from ..config import config_lock, get_app_registry, get_app_secret, get_settings
-from ..models import DeployAccepted, DeployDetail, DeployRequest
+from ..models import DeployAccepted, DeployDetail, DeployRequest, ReleaseDeployRequest
 from ..security import AuthError, signed_message, verify_request
 
 router = APIRouter()
 log = logging.getLogger("deployd.api")
+_KEY_ID_RE = re.compile(r"^dk_[0-9a-f]{16}$")
 
 
 @router.get("/healthz")
@@ -55,6 +58,11 @@ async def create_deploy(
         chunks.append(chunk)
     body = b"".join(chunks)
     store = request.app.state.store
+    key_id = request.headers.get(DEPLOY_KEY_HEADER)
+    if key_id is not None:
+        return await _member_deploy(
+            request, key_id, x_deploy_timestamp, x_deploy_nonce, x_deploy_signature, body
+        )
 
     # Parse just enough to find the app -> secret; full HMAC check before
     # trusting anything else in the payload.
@@ -113,6 +121,72 @@ async def create_deploy(
                 log.info("deploy %s superseded by %s", superseded, deploy_id)
         if created or deploy_status == "queued":
             request.app.state.queue.enqueue(payload.app, deploy_id)
+    return DeployAccepted(deploy_id=deploy_id, status=deploy_status)
+
+
+async def _member_deploy(
+    request: Request, key_id: str, timestamp: str, nonce: str, signature: str, body: bytes
+) -> DeployAccepted:
+    """A deploy a member signs from their own machine with their deploy key.
+
+    The request names a release, never a URL or a checksum: both come from GitHub,
+    from the app's own repository, exactly as when the release is picked in management.
+    """
+    store = request.app.state.store
+    try:
+        payload = ReleaseDeployRequest.model_validate_json(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid payload") from exc
+    owner = store.deploy_key_user(key_id) if _KEY_ID_RE.fullmatch(key_id) else None
+    if owner is None:
+        log.warning("deploy request with an unknown or disabled deploy key")
+        raise HTTPException(status_code=401, detail="unauthorized")
+    try:
+        verify_request(owner["secret"], timestamp, nonce, signature, body)
+    except AuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    name, actor = payload.app, owner["username"]
+    spec = get_app_registry().get(name)
+    # The same answer for an app that does not exist and one this member cannot use.
+    if spec is None or name not in owner["apps"]:
+        raise HTTPException(status_code=404, detail="unknown app")
+    if not spec.github_repository:
+        raise HTTPException(status_code=422, detail="the app has no GitHub repository")
+    if spec.frozen:
+        raise HTTPException(status_code=423, detail="app is frozen; unfreeze it in management")
+    try:
+        artifact = await github_releases.get_artifact(name, spec, payload.tag)
+    except github_releases.GitHubError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    with config_lock():
+        spec = get_app_registry().get(name)
+        if spec is None:
+            raise HTTPException(status_code=404, detail="unknown app")
+        if spec.frozen:
+            raise HTTPException(status_code=423, detail="app is frozen; unfreeze it in management")
+        if request.app.state.queue.is_removing(name):
+            raise HTTPException(status_code=409, detail="app removal is in progress")
+        if not spec.artifact.allows_initial_url(artifact["url"]):
+            raise HTTPException(status_code=409, detail="artifact URL not allowed for this app")
+        result = store.create_deploy_once(
+            f"{key_id}:{nonce}",
+            hashlib.sha256(signed_message(timestamp, nonce, body)).hexdigest(),
+            name,
+            artifact["commit_sha"],
+            artifact["url"],
+            artifact["sha256"],
+            f"manual:{actor}",
+        )
+        if result is None:
+            raise HTTPException(status_code=401, detail="nonce replayed with different request")
+        deploy_id, created = result
+        deploy_status = store.get_status(deploy_id)
+        if created:
+            store.supersede_queued(name, deploy_id)
+            store.touch_deploy_key(key_id)
+            store.audit(actor, "deploy.signed", name, f"{payload.tag} -> {deploy_id}", name)
+        if created or deploy_status == "queued":
+            request.app.state.queue.enqueue(name, deploy_id)
     return DeployAccepted(deploy_id=deploy_id, status=deploy_status)
 
 

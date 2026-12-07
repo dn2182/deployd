@@ -241,6 +241,54 @@ async def change_own_password(request: Request, body: OwnPasswordChange):
     return {"changed": True}
 
 
+def _member_name(request: Request) -> str:
+    principal = request.state.principal
+    if principal.admin:
+        raise HTTPException(
+            status_code=409,
+            detail="deploy keys belong to members; create a member account for yourself",
+        )
+    return principal.name
+
+
+@shared_router.get("/me/deploy-key")
+async def own_deploy_key(request: Request):
+    """Whether the caller has a deploy key; the secret is shown only when it is created."""
+    principal = request.state.principal
+    if principal.admin:
+        return {"available": False, "key": None}
+    return {"available": True, "key": request.app.state.store.deploy_key_info(principal.name)}
+
+
+@shared_router.post("/me/deploy-key", status_code=201)
+async def create_own_deploy_key(request: Request):
+    """A new key replaces the previous one, which stops working at once."""
+    username = _member_name(request)
+    key_id, secret = auth.generate_deploy_key()
+    info = request.app.state.store.set_deploy_key(username, key_id, secret)
+    if info is None:
+        raise HTTPException(status_code=404, detail="unknown member")
+    _audit(request, "member.deploy_key.create", username, key_id)
+    return {**info, "secret": secret}
+
+
+@shared_router.delete("/me/deploy-key")
+async def delete_own_deploy_key(request: Request):
+    username = _member_name(request)
+    if not request.app.state.store.delete_deploy_key(username):
+        raise HTTPException(status_code=404, detail="no deploy key")
+    _audit(request, "member.deploy_key.delete", username)
+    return {"deleted": True}
+
+
+@router.delete("/users/{username}/deploy-key")
+async def revoke_member_deploy_key(request: Request, username: MemberName):
+    if not request.app.state.store.delete_deploy_key(username):
+        raise HTTPException(status_code=404, detail="no deploy key")
+    _audit(request, "member.deploy_key.revoke", username)
+    return {"deleted": True}
+
+
 @router.get("/users")
 async def list_members(request: Request):
     return request.app.state.store.list_users()
@@ -470,6 +518,7 @@ async def list_app_artifacts(request: Request, name: AppName):
         )
     return {
         "repository": spec.github_repository,
+        "deploy_url": spec.deploy_url,
         "artifacts": artifacts,
         "frozen": spec.frozen,
         "busy": request.app.state.store.has_active_deploys(name),

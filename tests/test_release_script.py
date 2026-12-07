@@ -1,11 +1,14 @@
 """The vendored release script must package what the workflow packages, and deployd must unpack it."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import stat
 import subprocess
 import tarfile
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -228,3 +231,119 @@ def test_failed_build_and_ambiguous_app_stop_before_publishing(repo, capsys):
     assert release.main(["nope"]) == 1
     calls = gh_log(repo).read_text().splitlines()
     assert all(call.startswith("release view") for call in calls)
+
+
+# --- deploying to the nodes in .deployd/<app>.env ----------------------------------------
+
+KEY_A = "dk_" + "a" * 16 + "_" + "s" * 43
+KEY_B = "dk_" + "b" * 16 + "_" + "t" * 43
+
+
+def nodes_file(repo, text, *, ignored=True):
+    if ignored:
+        (repo / ".deployd/.gitignore").write_text("*.env\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "ignore deploy keys")
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / ".deployd/site.env").write_text(text)
+
+
+TWO_NODES = f"""# nodes
+DEPLOYD_URL_NODE1=https://one.example.com/
+DEPLOYD_SECRET_NODE1={KEY_A}
+export DEPLOYD_URL_NODE2="https://two.example.com"
+DEPLOYD_SECRET_NODE2='{KEY_B}'
+"""
+
+
+def record_deploys(monkeypatch, failing=()):
+    calls = []
+
+    def deploy_node(app, tag, url, secret, timeout=600, poll=3):
+        calls.append((app, tag, url, secret))
+        return url not in failing
+
+    monkeypatch.setattr(release, "deploy_node", deploy_node)
+    return calls
+
+
+def test_publishes_then_deploys_to_every_node_in_order(repo, monkeypatch, capsys):
+    nodes_file(repo, TWO_NODES)
+    calls = record_deploys(monkeypatch)
+    assert release.main([]) == 0
+    tag = f"deploy-site-{head(repo)}"
+    assert calls == [
+        ("site", tag, "https://one.example.com", KEY_A),
+        ("site", tag, "https://two.example.com", KEY_B),
+    ]
+    out = capsys.readouterr().out
+    assert f"Deployed {tag} to 2 node(s)." in out and "Deploy a release" not in out
+    assert KEY_A not in out and KEY_B not in out
+
+
+def test_stops_at_the_first_node_that_fails(repo, monkeypatch, capsys):
+    nodes_file(repo, TWO_NODES)
+    calls = record_deploys(monkeypatch, failing={"https://one.example.com"})
+    assert release.main([]) == 1
+    assert len(calls) == 1
+    assert "Not deployed to: node2." in capsys.readouterr().err
+
+
+def test_already_published_release_is_deployed_without_building(repo, monkeypatch):
+    nodes_file(repo, TWO_NODES)
+    calls = record_deploys(monkeypatch)
+    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": [{"name": release.ASSET}]}))
+    assert release.main(["--only", "NODE2"]) == 0
+    assert [call[2] for call in calls] == ["https://two.example.com"]
+    assert not (repo / "web/dist").exists()
+    assert "release create" not in gh_log(repo).read_text()
+
+
+def test_no_deploy_only_publishes(repo, monkeypatch, capsys):
+    nodes_file(repo, TWO_NODES)
+    calls = record_deploys(monkeypatch)
+    assert release.main(["--no-deploy"]) == 0
+    assert calls == [] and "Deploy a release" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("text", "ignored", "args", "message"),
+    [
+        (TWO_NODES, False, [], "git does not ignore it"),
+        ("DEPLOYD_URL_NODE1=https://one.example.com\n", True, [], "not a member deploy key"),
+        (f"DEPLOYD_URL_A=ftp://x\nDEPLOYD_SECRET_A={KEY_A}\n", True, [], "http(s) address"),
+        ("# nothing\n", True, [], "lists no node"),
+        (TWO_NODES, True, ["--only", "node9"], "unknown node node9"),
+    ],
+)
+def test_nodes_file_problems_stop_before_anything_is_built(
+    repo, monkeypatch, capsys, text, ignored, args, message
+):
+    nodes_file(repo, text, ignored=ignored)
+    calls = record_deploys(monkeypatch)
+    assert release.main(args) == 1
+    assert message in capsys.readouterr().err
+    assert calls == [] and not gh_log(repo).exists() and not (repo / "web/dist").exists()
+
+
+def test_http_explains_refusals_and_retries_transient_failures(monkeypatch):
+    answers = [
+        urllib.error.HTTPError("u", 502, "bad gateway", {}, io.BytesIO(b"<html>")),
+        urllib.error.URLError("refused"),
+        io.BytesIO(b'{"deploy_id": "x"}'),
+    ]
+
+    def urlopen(request, timeout):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return contextlib.closing(answer)
+
+    monkeypatch.setattr(release.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(release.time, "sleep", lambda seconds: None)
+    assert release.http("https://one.example.com/deploys") == {"deploy_id": "x"}
+    answers.append(
+        urllib.error.HTTPError("u", 404, "nf", {}, io.BytesIO(b'{"detail": "unknown app"}'))
+    )
+    with pytest.raises(release.Stop, match="HTTP 404: unknown app"):
+        release.http("https://one.example.com/deploys")

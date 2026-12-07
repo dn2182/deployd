@@ -230,6 +230,12 @@ export default function TeamDialog({ api, apps, onClose }) {
     await load()
   }
 
+  const revokeKey = async (username) => {
+    await api.revokeDeployKey(username)
+    toast({ kind: 'success', message: t('team.key_revoked', { name: username }) })
+    await load()
+  }
+
   return (
     <Modal size="wide" labelledBy={`${id}-title`} describedBy={`${id}-description`} onClose={onClose}>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -273,6 +279,19 @@ export default function TeamDialog({ api, apps, onClose }) {
                     <span className="text-[11px] text-muted">
                       {member.last_login_at ? <>{t('team.last_seen')} <When value={member.last_login_at} /></> : t('team.never_signed_in')}
                     </span>
+                    {member.deploy_key && (
+                      <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                        <span>{t('team.key_since')} <When value={member.deploy_key} /></span>
+                        <ConfirmDialog
+                          trigger={<button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-danger underline">{t('team.key_revoke')}</button>}
+                          title={t('team.key_revoke_title', { name: member.username })}
+                          description={t('team.key_revoke_description')}
+                          confirmLabel={t('team.key_revoke')}
+                          destructive
+                          onConfirm={() => revokeKey(member.username)}
+                        />
+                      </span>
+                    )}
                   </div>
                   <div className="flex shrink-0 gap-1.5">
                     <IconButton label={t('team.edit', { name: member.username })} onClick={() => setEditing({ member })}><Pencil size={16} /></IconButton>

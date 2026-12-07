@@ -153,6 +153,7 @@ def test_configuration_stays_with_the_administrator(client):
         ("post", "/admin/users", {"username": "eve", "password": PASSWORD, "apps": ["other"]}),
         ("patch", "/admin/users/dev", {"apps": ["mine", "other"]}),
         ("delete", "/admin/users/dev", None),
+        ("delete", "/admin/users/dev/deploy-key", None),
     ]:
         response = client.request(method.upper(), path, headers=session, json=body)
         assert response.status_code == 403, (path, response.status_code, response.text)
@@ -168,6 +169,9 @@ def test_every_management_route_rejects_a_member_without_access(client):
         ("GET", "/admin/audit"),
         ("GET", "/admin/me"),
         ("POST", "/admin/me/password"),
+        ("GET", "/admin/me/deploy-key"),
+        ("POST", "/admin/me/deploy-key"),
+        ("DELETE", "/admin/me/deploy-key"),
         ("POST", "/admin/logout"),
         ("POST", "/admin/deploys/{deploy_id}/cancel"),
         ("POST", "/admin/deploys/{deploy_id}/redeploy"),

@@ -361,9 +361,14 @@ does the build and publish steps on your own machine. Copy it and
 commit is pushed run:
    python3 scripts/deployd_release.py {name}
 It needs python3, git and the GitHub CLI (gh) signed in with write access. It
-publishes the same deploy-{name}-<commit> release the workflow would. Start the
-deploy in deployd: open the app, Deploy a release, Refresh, Deploy. The build
+publishes the same deploy-{name}-<commit> release the workflow would. The build
 runs with your local toolchain, so keep its versions close to the workflow's.
+Then start the deploy in deployd: open the app, Deploy a release, Refresh,
+Deploy. Or let the script deploy to every node: a member creates a deploy key
+in deployd (the app, Deploy a release) and saves the lines it shows as
+.deployd/{name}.env, one address and one key per node. .deployd/.gitignore
+keeps that file out of git; never commit it. The script then deploys to each
+node in turn and stops at the first that fails.
 
 This does not change Nginx or connect your local site path. Verify the first
 release and web-server permissions before the initial site cutover.
@@ -383,6 +388,8 @@ release and web-server permissions before the initial site cutover.
             f".deployd/{name}.json",
             release_config(name, repository, settings, static_site=static_site),
         )
+        # Member deploy keys live next to the settings file and must never be committed.
+        archive.writestr(".deployd/.gitignore", "*.env\n")
         archive.writestr("DEPLOYD-SETUP.md", instructions)
     return {
         "filename": f"{name}-github-actions.zip",

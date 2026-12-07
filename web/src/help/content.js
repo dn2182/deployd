@@ -59,7 +59,19 @@ const en = [
   },
   {
     q: 'GitHub Actions is down or out of minutes. Can I still deploy?',
-    a: 'Yes. On your machine, from a clean and pushed checkout, run python3 scripts/deployd_release.py <app>: it builds, packages and publishes the artifact as a release in the repository, with no Actions involved. Then open Deploy a release on the app, press Refresh and Deploy. The artifact still comes only from the app\'s repository and is checked against the checksum GitHub recorded. With several nodes, press Deploy on each one.',
+    a: 'Yes. On your machine, from a clean and pushed checkout, run python3 scripts/deployd_release.py <app>: it builds, packages and publishes the artifact as a release in the repository, with no Actions involved. Then open Deploy a release on the app, press Refresh and Deploy. The artifact still comes only from the app\'s repository and is checked against the checksum GitHub recorded. With several nodes, press Deploy on each one, or use a deploy key so the script does it.',
+  },
+  {
+    q: 'Can one command deploy to every server, without GitHub Actions?',
+    a: 'Yes, with a deploy key. Sign in as a member on each server, open the app, Deploy a release, and press Create my deploy key. It shows two lines once: the server address and the key. Save the lines of every server in .deployd/<app>.env in your checkout, then run python3 scripts/deployd_release.py <app>. It publishes the release and deploys it server by server, in the order of the file, and stops at the first that fails. --only NODE2 deploys to one server and --no-deploy only publishes. That file must stay out of git; the setup ZIP brings a .gitignore for it and the script refuses to run otherwise.',
+  },
+  {
+    q: 'What is a deploy key and who can have one?',
+    a: 'A personal key a member creates in Deploy a release to start deploys from their own machine. There is one per member on each server, and creating a new one replaces the old one at once. It only works for the apps assigned to that member, and the deploy is recorded under their name. It asks for a release by name, so the artifact and its checksum still come from GitHub. The administrator has none: create a member account for yourself to use one. It is separate from the app\'s signing secret used by GitHub Actions.',
+  },
+  {
+    q: 'How do I revoke a deploy key?',
+    a: 'The member can delete or replace it in Deploy a release. The administrator can revoke it in Team access, on the member\'s row. It also stops working when the member is disabled, removed or unassigned from the app. Each server has its own keys, so revoke it on every server where it was created.',
   },
   {
     q: 'How do I roll back?',
@@ -170,7 +182,19 @@ const es = [
   },
   {
     q: 'GitHub Actions está caído o sin minutos. Puedo desplegar igual?',
-    a: 'Sí. En tu máquina, desde un checkout limpio y ya subido, ejecuta python3 scripts/deployd_release.py <app>: hace el build, empaqueta y publica el artefacto como release en el repositorio, sin usar Actions. Luego abre Desplegar un release en la app, presiona Actualizar y Desplegar. El artefacto sigue viniendo solo del repositorio de la app y se compara con el checksum que registró GitHub. Con varios nodos, presiona Desplegar en cada uno.',
+    a: 'Sí. En tu máquina, desde un checkout limpio y ya subido, ejecuta python3 scripts/deployd_release.py <app>: hace el build, empaqueta y publica el artefacto como release en el repositorio, sin usar Actions. Luego abre Desplegar un release en la app, presiona Actualizar y Desplegar. El artefacto sigue viniendo solo del repositorio de la app y se compara con el checksum que registró GitHub. Con varios nodos, presiona Desplegar en cada uno, o usa una deploy key para que el script lo haga.',
+  },
+  {
+    q: 'Puede un solo comando desplegar en todos los servidores, sin GitHub Actions?',
+    a: 'Sí, con una deploy key. Inicia sesión como miembro en cada servidor, abre la app, Desplegar un release, y presiona Crear mi deploy key. Muestra dos líneas una sola vez: la dirección del servidor y la key. Guarda las líneas de cada servidor en .deployd/<app>.env dentro de tu checkout y ejecuta python3 scripts/deployd_release.py <app>. Publica el release y lo despliega servidor por servidor, en el orden del archivo, y se detiene en el primero que falle. --only NODE2 despliega en un solo servidor y --no-deploy solo publica. Ese archivo debe quedar fuera de git; el ZIP de configuración trae un .gitignore para eso y el script se niega a correr si no es así.',
+  },
+  {
+    q: 'Qué es una deploy key y quién puede tener una?',
+    a: 'Una key personal que un miembro crea en Desplegar un release para iniciar deploys desde su propia máquina. Hay una por miembro en cada servidor, y crear una nueva reemplaza la anterior de inmediato. Solo funciona para las apps asignadas a ese miembro, y el deploy queda registrado con su nombre. Pide un release por nombre, así que el artefacto y su checksum siguen viniendo de GitHub. El administrador no tiene una: crea una cuenta de miembro para ti si quieres usarla. Es independiente del secreto de firma de la app que usa GitHub Actions.',
+  },
+  {
+    q: 'Cómo revoco una deploy key?',
+    a: 'El miembro puede eliminarla o reemplazarla en Desplegar un release. El administrador puede revocarla en Acceso del equipo, en la fila del miembro. También deja de funcionar cuando el miembro se deshabilita, se elimina o pierde la asignación de la app. Cada servidor tiene sus propias keys, así que revócala en cada servidor donde se creó.',
   },
   {
     q: 'Cómo hago rollback?',
