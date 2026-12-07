@@ -58,6 +58,10 @@ const en = [
     a: 'Key icon in the top bar once you are logged in. It changes the Nginx Basic Auth password only; the admin token and app secrets stay. The browser will ask you to sign in again.',
   },
   {
+    q: 'GitHub Actions is down or out of minutes. Can I still deploy?',
+    a: 'Yes. On your machine, from a clean and pushed checkout, run python3 scripts/deployd_release.py <app>: it builds, packages and publishes the artifact as a release in the repository, with no Actions involved. Then open Deploy a release on the app, press Refresh and Deploy. The artifact still comes only from the app\'s repository and is checked against the checksum GitHub recorded. With several nodes, press Deploy on each one.',
+  },
+  {
     q: 'How do I roll back?',
     a: 'Manage versions, pick the retained version, Activate. It goes through cutover, restart and health like a deploy, without downloading or migrating. Older code must still work with the current database; use expand/contract migrations.',
   },
@@ -163,6 +167,10 @@ const es = [
   {
     q: 'Cómo cambio la contraseña de acceso?',
     a: 'Ícono de llave en la barra superior una vez que iniciaste sesión. Solo cambia la contraseña de Basic Auth de Nginx; el token de administración y los secretos de las apps no cambian. El navegador te pedirá ingresar de nuevo.',
+  },
+  {
+    q: 'GitHub Actions está caído o sin minutos. Puedo desplegar igual?',
+    a: 'Sí. En tu máquina, desde un checkout limpio y ya subido, ejecuta python3 scripts/deployd_release.py <app>: hace el build, empaqueta y publica el artefacto como release en el repositorio, sin usar Actions. Luego abre Desplegar un release en la app, presiona Actualizar y Desplegar. El artefacto sigue viniendo solo del repositorio de la app y se compara con el checksum que registró GitHub. Con varios nodos, presiona Desplegar en cada uno.',
   },
   {
     q: 'Cómo hago rollback?',

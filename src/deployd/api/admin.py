@@ -16,7 +16,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
-from .. import account, auth, envfile
+from .. import account, auth, envfile, github_releases
 from ..config import (
     APP_NAME_PATTERN,
     AppSpec,
@@ -431,6 +431,85 @@ async def cleanup_app_release(request: Request, name: AppName, selection: Releas
     return {"deploy_id": deploy_id, "status": "queued"}
 
 
+def _current_release_name(spec: AppSpec) -> str | None:
+    current = runner.current_release_path(spec)
+    if current is None:
+        return None
+    if spec.release_layout == "directory":
+        try:
+            return runner.directory_layout.read_manifest(current)["name"]
+        except ValueError:
+            return "unreadable"
+    return current.name
+
+
+class ArtifactSelection(BaseModel):
+    tag: str = Field(pattern=github_releases.TAG_PATTERN)
+
+
+def _artifact_app(request: Request, name: str) -> AppSpec:
+    spec = _release_app(request, name)
+    if not spec.github_repository:
+        raise HTTPException(status_code=422, detail="set the app's GitHub repository first")
+    return spec
+
+
+@app_router.get("/artifacts")
+async def list_app_artifacts(request: Request, name: AppName):
+    """Release artifacts published in the app's repository, newest first."""
+    spec = _artifact_app(request, name)
+    try:
+        artifacts = await github_releases.list_artifacts(name, spec)
+    except github_releases.GitHubError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    current = _current_release_name(spec) or ""
+    for artifact in artifacts:
+        artifact.pop("url")
+        artifact["live"] = bool(artifact["commit_sha"]) and current.startswith(
+            artifact["commit_sha"]
+        )
+    return {
+        "repository": spec.github_repository,
+        "artifacts": artifacts,
+        "frozen": spec.frozen,
+        "busy": request.app.state.store.has_active_deploys(name),
+    }
+
+
+@app_router.post("/artifacts/deploy", status_code=202)
+async def deploy_app_artifact(request: Request, name: AppName, selection: ArtifactSelection):
+    """Deploy a published artifact without GitHub Actions; the worker treats it like any other."""
+    spec = _artifact_app(request, name)
+    if spec.frozen:
+        raise HTTPException(status_code=423, detail="app is frozen; unfreeze it in management")
+    try:
+        artifact = await github_releases.get_artifact(name, spec, selection.tag)
+    except github_releases.GitHubError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    store = request.app.state.store
+    with config_lock():
+        spec = get_app_registry().get(name)
+        if spec is None:
+            raise HTTPException(status_code=404, detail="unknown app")
+        if spec.frozen:
+            raise HTTPException(status_code=423, detail="app is frozen; unfreeze it in management")
+        if request.app.state.queue.is_removing(name):
+            raise HTTPException(status_code=409, detail="app removal is in progress")
+        if not spec.artifact.allows_initial_url(artifact["url"]):
+            raise HTTPException(status_code=409, detail="artifact URL not allowed for this app")
+        deploy_id = store.create_deploy(
+            name,
+            artifact["commit_sha"],
+            artifact["url"],
+            artifact["sha256"],
+            f"manual:{actor_of(request)}",
+        )
+        store.supersede_queued(name, deploy_id)
+        request.app.state.queue.enqueue(name, deploy_id)
+        _audit(request, "deploy.artifact", name, f"{selection.tag} -> {deploy_id}")
+    return {"deploy_id": deploy_id, "status": "queued"}
+
+
 @app_router.get("/website")
 async def inspect_website(request: Request, name: AppName):
     spec = _release_app(request, name)
@@ -646,16 +725,7 @@ async def list_apps(request: Request):
 async def app_status(request: Request, name: AppName):
     spec = _release_app(request, name)
     store = request.app.state.store
-    current = runner.current_release_path(spec)
-    current_name = None
-    if current is not None:
-        if spec.release_layout == "directory":
-            try:
-                current_name = runner.directory_layout.read_manifest(current)["name"]
-            except ValueError:
-                current_name = "unreadable"
-        else:
-            current_name = current.name
+    current_name = _current_release_name(spec)
     return {
         "app": name,
         "frozen": spec.frozen,

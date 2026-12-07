@@ -253,6 +253,36 @@ What the workflow does:
 - A manual run has a `dry_run` option that builds without deploying.
   Uncomment the `environment:` line to require an approval.
 
+### Deploy without GitHub Actions
+
+When Actions cannot run (an outage, no minutes left, billing), nothing else
+has to change. GitHub Releases still work, so the artifact is published by
+hand and the deploy is started in management.
+
+1. On your machine, from a clean checkout whose commit is pushed:
+
+   ```bash
+   python3 scripts/deployd_release.py my-app
+   ```
+
+   It runs the app's install and build commands, applies the workflow's
+   packaging rules, and publishes the same `deploy-<app>-<sha>` release. It
+   needs `python3`, `git` and the GitHub CLI (`gh`) signed in with write
+   access. `--dry-run` builds and packages without publishing; `--no-build`
+   packages the output folder as it is. A commit that is already published
+   is not built again.
+2. In management open the app, **Deploy a release**, **Refresh**, and press
+   **Deploy** on the release. deployd runs the usual steps, with rollback.
+
+The script and its settings (`.deployd/<app>.json`) come in the setup ZIP;
+download it again for an app set up before this existed. Deploy a release
+lists the artifacts published in the app's own repository, also the ones
+Actions published, so it works as "deploy this build here" at any time.
+The artifact can only come from that repository, and deployd checks it
+against the checksum GitHub recorded for the asset. With several servers,
+press Deploy on each one. The build uses your local toolchain: keep its
+versions close to the workflow's.
+
 ## Go live: connect the website
 
 For a static site that Nginx already serves from a folder such as
@@ -333,6 +363,7 @@ A member signs in on the same page with their own username and password and
 sees only their applications. There they can:
 
 - follow deployments and read their output, redeploy and cancel a queued one
+- deploy a release published in the application's repository
 - activate an earlier version and delete kept versions
 - freeze and unfreeze deploys
 - view and edit the `.env` file, with restore and restart

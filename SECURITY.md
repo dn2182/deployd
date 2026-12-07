@@ -32,7 +32,10 @@ response within a few days.
   applications and edit their `.env`, and can never change an application's
   commands or paths, read signing secrets or tokens, connect websites or
   manage members: that would be command execution on the server, which stays
-  with the admin token. A member gets the same answer for an application they
+  with the admin token. A member can start a deploy of a release artifact, but
+  only one published in the application's own GitHub repository and checked
+  against the checksum GitHub recorded, which is no more than a push to the
+  deployment branch already allows. A member gets the same answer for an application they
   cannot use and for one that does not exist. Passwords are stored as scrypt
   hashes, sessions as hashes of a random token that expire after 12 hours, and
   five wrong passwords lock a username for 15 minutes on top of the Nginx

@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 import re
 import zipfile
 from importlib.resources import files
@@ -210,6 +211,28 @@ def render_workflow(name: str, settings: GitHubActionsSettings, *, static_site: 
     return "\n".join(lines) + "\n"
 
 
+def release_config(
+    name: str, repository: str, settings: GitHubActionsSettings, *, static_site: bool
+) -> str:
+    """What scripts/deployd_release.py needs to build and publish without GitHub Actions."""
+    commands = []
+    if settings.kind == "pnpm":
+        commands.append("pnpm install --frozen-lockfile")
+    elif settings.kind == "npm":
+        commands.append("npm ci")
+    if settings.kind != "static":
+        commands.append(settings.build_command)
+    config = {
+        "app": name,
+        "repository": repository,
+        "project_dir": settings.project_dir,
+        "output_dir": "." if settings.kind == "static" else settings.output_dir,
+        "commands": commands,
+        "static_site": static_site or settings.kind == "static",
+    }
+    return json.dumps(config, indent=2) + "\n"
+
+
 def _trigger_summary(settings: GitHubActionsSettings) -> str:
     if not settings.automatic:
         return "manual only"
@@ -332,6 +355,16 @@ Run the workflow manually with dry_run checked to build and package without
 publishing. Uncomment the environment line in the publish job to require
 reviewers before anything is published or deployed.
 
+Without GitHub Actions (outage, no minutes left): scripts/deployd_release.py
+does the build and publish steps on your own machine. Copy it and
+.deployd/{name}.json into the repository, then from a clean checkout whose
+commit is pushed run:
+   python3 scripts/deployd_release.py {name}
+It needs python3, git and the GitHub CLI (gh) signed in with write access. It
+publishes the same deploy-{name}-<commit> release the workflow would. Start the
+deploy in deployd: open the app, Deploy a release, Refresh, Deploy. The build
+runs with your local toolchain, so keep its versions close to the workflow's.
+
 This does not change Nginx or connect your local site path. Verify the first
 release and web-server permissions before the initial site cutover.
 """
@@ -341,6 +374,14 @@ release and web-server permissions before the initial site cutover.
         archive.writestr(
             "scripts/notify_deploy.py",
             files("deployd").joinpath("templates/notify_deploy.py.txt").read_bytes(),
+        )
+        archive.writestr(
+            "scripts/deployd_release.py",
+            files("deployd").joinpath("templates/deployd_release.py.txt").read_bytes(),
+        )
+        archive.writestr(
+            f".deployd/{name}.json",
+            release_config(name, repository, settings, static_site=static_site),
         )
         archive.writestr("DEPLOYD-SETUP.md", instructions)
     return {

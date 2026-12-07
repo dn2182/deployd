@@ -9,12 +9,13 @@ import { Field, Help, IconButton, MiniBadge, Notice, Panel, inputClass } from '.
 import AppEditor from './AppEditor.jsx'
 import AppPaths from './AppPaths.jsx'
 import AppStatus from './AppStatus.jsx'
+import ArtifactPanel from './ArtifactPanel.jsx'
 import EnvEditor from './EnvEditor.jsx'
 import GitHubSetup from './GitHubSetup.jsx'
 import ReleasePanel from './ReleasePanel.jsx'
 import WebsiteConnection from './WebsiteConnection.jsx'
 
-const TAB_LABELS = { website: 'website.title', releases: 'releases.manage', env: 'env.title', github: 'github.title' }
+const TAB_LABELS = { website: 'website.title', releases: 'releases.manage', artifacts: 'artifacts.title', env: 'env.title', github: 'github.title' }
 
 export default function AppCard({ name, spec, call, api, onChanged, onSecret, revision, busy }) {
   const t = useT()
@@ -27,7 +28,7 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
   // Either one changes the server's layout, so that tab is the administrator's.
   const website = admin && Boolean(spec.site_path)
   const [tab, setTab] = useState(website ? 'website' : 'releases')
-  const tabs = [...(website ? ['website'] : []), 'releases', ...(spec.env_file ? ['env'] : []), 'github']
+  const tabs = [...(website ? ['website'] : []), 'releases', ...(spec.github_repository ? ['artifacts'] : []), ...(spec.env_file ? ['env'] : []), 'github']
   const activeTab = tabs.includes(tab) ? tab : 'releases'
   const [removeWebsite, setRemoveWebsite] = useState('restore')
   const [removing, setRemoving] = useState(false)
@@ -156,6 +157,7 @@ export default function AppCard({ name, spec, call, api, onChanged, onSecret, re
           <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${activeTab}`} tabIndex={0} className="min-w-0 focus-visible:outline-none">
             {activeTab === 'website' && <WebsiteConnection name={name} call={call} onChanged={onChanged} revision={revision} service={!site} />}
             {activeTab === 'releases' && <ReleasePanel name={name} spec={spec} call={call} onChanged={onChanged} revision={revision} />}
+            {activeTab === 'artifacts' && <ArtifactPanel name={name} call={call} onChanged={onChanged} />}
             {activeTab === 'env' && <EnvEditor name={name} spec={spec} call={call} onChanged={onChanged} revision={revision} />}
             {activeTab === 'github' && <GitHubSetup name={name} spec={spec} call={call} onChanged={onChanged} />}
           </div>

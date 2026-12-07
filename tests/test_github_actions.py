@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -41,7 +42,26 @@ def test_generated_presets(kind):
     assert set(archive.namelist()) == {
         ".github/workflows/deployd.yml",
         "scripts/notify_deploy.py",
+        "scripts/deployd_release.py",
+        ".deployd/bluedatos.json",
         "DEPLOYD-SETUP.md",
+    }
+    assert (
+        archive.read("scripts/deployd_release.py")
+        == (ROOT / "examples/deployd_release.py").read_bytes()
+    )
+    assert json.loads(archive.read(".deployd/bluedatos.json")) == {
+        "app": "bluedatos",
+        "repository": "acme/site",
+        "project_dir": "frontend",
+        "output_dir": "." if kind == "static" else "dist",
+        "commands": {
+            "pnpm": ["pnpm install --frozen-lockfile", "echo build"],
+            "npm": ["npm ci", "echo build"],
+            "static": [],
+            "custom": ["echo build"],
+        }[kind],
+        "static_site": True,
     }
     assert (
         archive.read("scripts/notify_deploy.py")

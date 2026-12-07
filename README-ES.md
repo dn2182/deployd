@@ -262,6 +262,38 @@ Qué hace el workflow:
 - Un run manual tiene la opción `dry_run`, que compila sin desplegar.
   Descomenta la línea `environment:` para exigir una aprobación.
 
+### Desplegar sin GitHub Actions
+
+Cuando Actions no puede correr (una caída, minutos agotados, facturación), no
+hay que cambiar nada más. GitHub Releases sigue funcionando, así que el
+artefacto se publica a mano y el deploy se inicia desde la administración.
+
+1. En tu máquina, desde un checkout limpio cuyo commit ya está subido:
+
+   ```bash
+   python3 scripts/deployd_release.py my-app
+   ```
+
+   Ejecuta los comandos de instalación y build de la app, aplica las reglas
+   de empaquetado del workflow y publica el mismo release
+   `deploy-<app>-<sha>`. Requiere `python3`, `git` y el GitHub CLI (`gh`) con
+   sesión y permiso de escritura. `--dry-run` hace build y empaqueta sin
+   publicar; `--no-build` empaqueta la carpeta de salida tal como está. Un
+   commit ya publicado no se vuelve a compilar.
+2. En la administración abre la app, **Desplegar un release**,
+   **Actualizar**, y presiona **Desplegar** en el release. deployd ejecuta
+   los pasos habituales, con rollback.
+
+El script y su configuración (`.deployd/<app>.json`) vienen en el ZIP de
+configuración; descárgalo de nuevo para una app configurada antes de que
+esto existiera. Desplegar un release lista los artefactos publicados en el
+repositorio de la app, también los que publicó Actions, así que sirve como
+"desplegar este build aquí" en cualquier momento. El artefacto solo puede
+venir de ese repositorio, y deployd lo compara con el checksum que GitHub
+registró para el asset. Con varios servidores, presiona Desplegar en cada
+uno. El build usa tu toolchain local: mantén sus versiones cerca de las del
+workflow.
+
 ## Salir a producción: conectar el sitio web
 
 Para un sitio estático que Nginx ya sirve desde una carpeta como
@@ -346,6 +378,7 @@ Un miembro inicia sesión en la misma página con su propio usuario y
 contraseña y solo ve sus aplicaciones. Ahí puede:
 
 - seguir los deploys y leer su salida, volver a desplegar y cancelar uno en cola
+- desplegar un release publicado en el repositorio de la aplicación
 - activar una versión anterior y borrar versiones conservadas
 - congelar y descongelar deploys
 - ver y editar el archivo `.env`, con restauración y restart

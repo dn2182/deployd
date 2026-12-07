@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Deploy without GitHub Actions (December 2026)
+
+- New **Deploy a release** tab on every app with a GitHub repository. It
+  lists the artifacts published in that repository, newest first, and deploys
+  the chosen one through the normal steps. The owner and the app's members
+  can use it; the deploy is recorded as `manual:<user>`.
+- The artifact still comes only from the app's repository, and its checksum
+  is the one GitHub recorded for the asset. A release of another app in the
+  same repository, a draft, or an asset without a checksum is refused.
+- `scripts/deployd_release.py`, in the setup ZIP with `.deployd/<app>.json`,
+  builds and publishes the `deploy-<app>-<sha>` release from a developer's
+  machine when Actions cannot run. It refuses a checkout that is not clean
+  or not pushed, and applies the workflow's packaging rules.
+- The workflow leaves `scripts/deployd_release.py` and `.deployd` out of the
+  artifact. Download the setup ZIP again to get the script and this change.
+
 ### No Nginx backups left in sites-available (December 2026)
 
 - The installer keeps the previous Nginx site outside the Nginx folders while
