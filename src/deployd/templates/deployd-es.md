@@ -18,7 +18,7 @@ automático si el health check falla.
 Por eso un deploy siempre tiene dos mitades:
 
 1. **Publicar**: hacer build de la app y subir el resultado como el release
-   `deploy-<app>-<sha del commit>` con un solo asset,
+   `deploy-<app>-<commit sha>` con un solo asset,
    `deployd-artifact.tar.gz`.
 2. **Notificar**: decirle a cada servidor que despliegue ese release.
 
