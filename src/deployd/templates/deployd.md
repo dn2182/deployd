@@ -33,10 +33,10 @@ There are two ways to do both halves. Use the first unless it is unavailable.
 | `.github/workflows/deployd*.yml` | the GitHub Actions deploy, one file per app | no, regenerate in deployd |
 | `scripts/notify_deploy.py` | used by the workflow to notify servers | no |
 | `scripts/deployd_release.py` | the release script for deploys without Actions | no |
+| `scripts/deployd.md` | this file | no |
 | `.deployd/<app>.json` | the app's build commands and output folder; no secrets | no, regenerate in deployd |
 | `.deployd/<app>.env` | your personal server addresses and deploy keys | yes, it is yours; **never commit it** |
 | `.deployd/.gitignore` | keeps `.deployd/*.env` out of git | no |
-| `.deployd/README.md` | this file | no |
 
 The app names of this repository are the `.json` files in `.deployd/`.
 Build settings live in deployd. To change them, change them there and

@@ -370,7 +370,7 @@ in deployd (the app, Deploy a release) and saves the lines it shows as
 keeps that file out of git; never commit it. The script then deploys to each
 node in turn and stops at the first that fails.
 
-.deployd/README.md explains all of this for the repository: both ways to
+scripts/deployd.md explains all of this for the repository: both ways to
 deploy, every file, the errors, and the rules an AI coding agent must follow.
 Commit it with the rest so people and agents working here find it.
 
@@ -396,8 +396,8 @@ release and web-server permissions before the initial site cutover.
         archive.writestr(".deployd/.gitignore", "*.env\n")
         # How deploys work in this repository, for its people and for AI agents working in it.
         archive.writestr(
-            ".deployd/README.md",
-            files("deployd").joinpath("templates/deployd_readme.md").read_bytes(),
+            "scripts/deployd.md",
+            files("deployd").joinpath("templates/deployd.md").read_bytes(),
         )
         archive.writestr("DEPLOYD-SETUP.md", instructions)
     return {

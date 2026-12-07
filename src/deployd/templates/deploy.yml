@@ -79,7 +79,8 @@ jobs:
             --mode='u=rwX,go=rX' --exclude=.git --exclude=.github --exclude=.gitignore \
             --exclude=.gitattributes --exclude=.editorconfig --exclude=.DS_Store \
             --exclude=./DEPLOYD-SETUP.md --exclude=./scripts/notify_deploy.py \
-            --exclude=./scripts/deployd_release.py --exclude=./.deployd \
+            --exclude=./scripts/deployd_release.py --exclude=./scripts/deployd.md \
+            --exclude=./.deployd \
             -C "$PROJECT_DIR/$OUTPUT_DIR" -cf - . | gzip -n > "$RUNNER_TEMP/deployd-artifact.tar.gz"
           echo "sha256=$(sha256sum "$RUNNER_TEMP/deployd-artifact.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

@@ -63,6 +63,7 @@ ROOT_ONLY = {
     ".deployd",
     "scripts/notify_deploy.py",
     "scripts/deployd_release.py",
+    "scripts/deployd.md",
 }
 
 # A member deploy key: its id, then the secret. deployd shows it once, when it is created.

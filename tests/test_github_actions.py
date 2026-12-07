@@ -45,10 +45,10 @@ def test_generated_presets(kind):
         "scripts/deployd_release.py",
         ".deployd/bluedatos.json",
         ".deployd/.gitignore",
-        ".deployd/README.md",
+        "scripts/deployd.md",
         "DEPLOYD-SETUP.md",
     }
-    guide = archive.read(".deployd/README.md").decode()
+    guide = archive.read("scripts/deployd.md").decode()
     assert "## For AI agents" in guide and "\u2014" not in guide
     # The guide is the same for every app, so it must not name this one.
     assert "bluedatos" not in guide
