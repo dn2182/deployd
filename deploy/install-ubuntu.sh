@@ -329,6 +329,9 @@ install_application() {
   if [[ -d "$repo_root/.python" ]]; then
     chmod -R a+rX "$repo_root/.python"
   fi
+  # Bytecode left by a run as another user (sudo python against the checkout) cannot
+  # be chmod-ed by the installer, but it can be deleted: the folders are ours.
+  find "$repo_root/src" -type d -name __pycache__ -prune -exec rm -rf -- {} +
   find "$repo_root/src" -type d -exec chmod 0755 {} +
   find "$repo_root/src" -type f -exec chmod 0644 {} +
   find "$repo_root/web/dist" -type d -exec chmod 0755 {} +
