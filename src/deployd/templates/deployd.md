@@ -16,9 +16,11 @@ health check, and automatic rollback if the health check fails.
 
 So a deploy always has two halves:
 
-1. **Publish**: build the app and upload the result as the release
-   `deploy-<app>-<commit sha>` with one asset, `deployd-artifact.tar.gz`.
-2. **Notify**: tell each server to deploy that release.
+1. **Publish**: build the app and upload the result to the app's release,
+   `deploy-<app>`, as the file `deployd-artifact-<commit sha>.tar.gz`. That
+   release holds the newest 10 builds, so the repository has one tag per app
+   and none per deploy. Do not delete that release or its tag.
+2. **Notify**: tell each server to deploy that build.
 
 There are two ways to do both halves. Use the first unless it is unavailable.
 
@@ -123,13 +125,13 @@ GitHub; that one belongs to the workflow and does not work with the script.
 ### Reading the result
 
 ```
-Published deploy-my-app-3f9c2b7a....
+Published my-app 3f9c2b7a1d4e in deploy-my-app.
 node1: https://deploy1.example.com
   deploy 2c72ec7f... accepted
   download: succeeded
   ...
   succeeded (deployed)
-Deployed deploy-my-app-3f9c2b7a... to 1 node(s).
+Deployed my-app 3f9c2b7a1d4e to 1 node(s).
 ```
 
 | Exit code | Meaning |

@@ -2,7 +2,9 @@
 """Build an app and publish its deployd artifact as a GitHub release, without GitHub Actions.
 
 For when Actions cannot run. It does on your machine what the workflow's build
-and publish jobs do, then deploys the release to every deployd node listed in
+and publish jobs do: the build goes into the app's release, deploy-<app>, as
+deployd-artifact-<commit>.tar.gz, next to the builds Actions published, and the
+newest 10 are kept. It then deploys that build to every deployd node listed in
 .deployd/<app>.env, one after another, stopping at the first that fails.
 
     python3 scripts/deployd_release.py [app] [--only NODE] [--no-deploy] [--dry-run] [--no-build]
@@ -42,7 +44,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-ASSET = "deployd-artifact.tar.gz"
+KEEP_BUILDS = 10
+BUILD = re.compile(r"^deployd-artifact-[0-9a-f]{40}\.tar\.gz$")
 # The same rules as the workflow's "Check artifact contents" and "Package artifact" steps.
 SKIPPED = {".git", ".github", ".gitignore", ".gitattributes", ".editorconfig", ".DS_Store"}
 DENIED = {
@@ -123,8 +126,8 @@ def check_checkout(root):
     return sha
 
 
-def published(repository, tag, root):
-    """True when the release already carries the artifact, False when it exists without one."""
+def release_assets(repository, tag, root):
+    """The assets of the app's release, or None when the release does not exist yet."""
     result = subprocess.run(
         ["gh", "release", "view", tag, "--repo", repository, "--json", "assets"],
         cwd=root,
@@ -134,7 +137,19 @@ def published(repository, tag, root):
     )
     if result.returncode != 0:
         return None
-    return any(asset.get("name") == ASSET for asset in json.loads(result.stdout)["assets"])
+    return json.loads(result.stdout)["assets"]
+
+
+def prune(repository, tag, root):
+    """Keep the newest builds in the app's release, as the workflow does."""
+    builds = [a for a in release_assets(repository, tag, root) or [] if BUILD.match(a["name"])]
+    builds.sort(key=lambda asset: asset.get("createdAt") or "", reverse=True)
+    for asset in builds[KEEP_BUILDS:]:
+        run(
+            ["gh", "release", "delete-asset", tag, asset["name"], "--repo", repository, "--yes"],
+            root,
+        )
+        print(f"Removed old build {asset['name']}.")
 
 
 def load_nodes(root, path, only):
@@ -206,9 +221,9 @@ def http(url, body=None, headers=None):
     raise AssertionError("unreachable")
 
 
-def deploy_node(app, tag, url, secret, timeout=600, poll=3):
-    """Ask one node to deploy the release and wait for it. True when it deployed."""
-    body = json.dumps({"app": app, "tag": tag}).encode()
+def deploy_node(app, tag, sha, url, secret, timeout=600, poll=3):
+    """Ask one node to deploy the build and wait for it. True when it deployed."""
+    body = json.dumps({"app": app, "tag": tag, "commit_sha": sha}).encode()
     timestamp, nonce = str(int(time.time())), str(uuid.uuid4())
     message = timestamp.encode() + b"." + nonce.encode() + b"." + body
     headers = {
@@ -235,11 +250,11 @@ def deploy_node(app, tag, url, secret, timeout=600, poll=3):
     return False
 
 
-def deploy_all(app, tag, nodes, timeout):
+def deploy_all(app, tag, sha, nodes, timeout):
     for index, (name, url, secret) in enumerate(nodes):
         print(f"{name}: {url}", flush=True)
         try:
-            deployed = deploy_node(app, tag, url, secret, timeout)
+            deployed = deploy_node(app, tag, sha, url, secret, timeout)
         except Stop as exc:
             print(f"  error: {exc}", file=sys.stderr)
             deployed = False
@@ -248,18 +263,22 @@ def deploy_all(app, tag, nodes, timeout):
             if left:
                 print(f"Stopped. Not deployed to: {', '.join(left)}.", file=sys.stderr)
             return 1
-    print(f"Deployed {tag} to {len(nodes)} node(s).")
+    print(f"Deployed {app} {sha[:12]} to {len(nodes)} node(s).")
     return 0
 
 
-def build(config, project):
+def build(config, project, sha):
     shell = shutil.which("bash")
+    # Build commands written for the workflow may stamp the commit into the output.
+    env = {**os.environ, "GITHUB_SHA": sha, "GITHUB_REPOSITORY": config["repository"]}
     for command in config["commands"]:
         print(f"$ {command}", flush=True)
         if shell:
-            code = subprocess.run([shell, "-eo", "pipefail", "-c", command], cwd=project).returncode
+            code = subprocess.run(
+                [shell, "-eo", "pipefail", "-c", command], cwd=project, env=env
+            ).returncode
         else:
-            code = subprocess.run(command, cwd=project, shell=True).returncode
+            code = subprocess.run(command, cwd=project, shell=True, env=env).returncode
         if code != 0:
             raise Stop(f"build command failed with exit code {code}")
 
@@ -324,9 +343,9 @@ def package(source, entries, target):
     return digest.hexdigest()
 
 
-def finish(app, tag, nodes, timeout):
+def finish(app, tag, sha, nodes, timeout):
     if nodes:
-        return deploy_all(app, tag, nodes, timeout)
+        return deploy_all(app, tag, sha, nodes, timeout)
     print(f"Deploy it in deployd: {app} > Deploy a release > Refresh > Deploy.")
     return 0
 
@@ -358,14 +377,15 @@ def main(argv=None):
             path = Path(args.env).resolve() if args.env else root / ".deployd" / f"{app}.env"
             nodes = load_nodes(root, path, args.only)
         sha = check_checkout(root)
-        tag = f"deploy-{app}-{sha}"
-        exists = None if args.dry_run else published(repository, tag, root)
-        if exists:
-            print(f"{app} {sha[:12]} is already published as {tag}.")
-            return finish(app, tag, nodes, args.timeout)
+        # One release per app holds every build as its own file: one tag per app, none per deploy.
+        tag, asset = f"deploy-{app}", f"deployd-artifact-{sha}.tar.gz"
+        assets = None if args.dry_run else release_assets(repository, tag, root)
+        if any(item.get("name") == asset for item in assets or []):
+            print(f"{app} {sha[:12]} is already published in {tag}.")
+            return finish(app, tag, sha, nodes, args.timeout)
         project = root / config["project_dir"]
         if not args.no_build:
-            build(config, project)
+            build(config, project, sha)
         source = project / config["output_dir"]
         if config.get("static_site") and not (source / "index.html").is_file():
             raise Stop(f"{source} has no index.html")
@@ -377,7 +397,7 @@ def main(argv=None):
                 "the build changed tracked or unignored files; the artifact would not match the commit"
             )
         folder = Path(tempfile.mkdtemp(prefix="deployd-release-"))
-        artifact = folder / ASSET
+        artifact = folder / asset
         checksum = package(source, entries, artifact)
         print(
             f"Packaged {len(entries)} entries, {artifact.stat().st_size} bytes, sha256 {checksum}"
@@ -386,22 +406,22 @@ def main(argv=None):
             print(f"Dry run: nothing published. Artifact kept at {artifact}")
             return 0
         try:
-            if exists is False:
-                run(["gh", "release", "upload", tag, str(artifact), "--repo", repository], root)
-            else:
+            if assets is None:
                 run(
                     [
-                        "gh", "release", "create", tag, str(artifact),
+                        "gh", "release", "create", tag,
                         "--repo", repository, "--target", sha, "--latest=false",
-                        "--title", f"{app} {sha[:12]}",
-                        "--notes", f"Deployment artifact for {app}, published by hand.",
+                        "--title", f"{app} builds",
+                        "--notes", f"Deployment artifacts for {app}.",
                     ],
                     root,
                 )  # fmt: skip
+            run(["gh", "release", "upload", tag, str(artifact), "--repo", repository], root)
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        print(f"Published {tag}.")
-        return finish(app, tag, nodes, args.timeout)
+        print(f"Published {app} {sha[:12]} in {tag}.")
+        prune(repository, tag, root)
+        return finish(app, tag, sha, nodes, args.timeout)
     except Stop as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

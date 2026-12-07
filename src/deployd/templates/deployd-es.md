@@ -17,10 +17,12 @@ automático si el health check falla.
 
 Por eso un deploy siempre tiene dos mitades:
 
-1. **Publicar**: hacer build de la app y subir el resultado como el release
-   `deploy-<app>-<commit sha>` con un solo asset,
-   `deployd-artifact.tar.gz`.
-2. **Notificar**: decirle a cada servidor que despliegue ese release.
+1. **Publicar**: hacer build de la app y subir el resultado al release de la
+   app, `deploy-<app>`, como el archivo
+   `deployd-artifact-<commit sha>.tar.gz`. Ese release guarda los 10 builds
+   más recientes, así que el repositorio tiene un tag por app y ninguno por
+   deploy. No borres ese release ni su tag.
+2. **Notificar**: decirle a cada servidor que despliegue ese build.
 
 Hay dos formas de hacer ambas mitades. Usa la primera salvo que no esté
 disponible.
@@ -127,13 +129,13 @@ GitHub; ese pertenece al workflow y no funciona con el script.
 ### Cómo leer el resultado
 
 ```
-Published deploy-my-app-3f9c2b7a....
+Published my-app 3f9c2b7a1d4e in deploy-my-app.
 node1: https://deploy1.example.com
   deploy 2c72ec7f... accepted
   download: succeeded
   ...
   succeeded (deployed)
-Deployed deploy-my-app-3f9c2b7a... to 1 node(s).
+Deployed my-app 3f9c2b7a1d4e to 1 node(s).
 ```
 
 | Código de salida | Significado |

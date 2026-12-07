@@ -47,14 +47,18 @@ The app name is optional when the repository has one app. The script:
 
 1. Refuses a checkout with uncommitted or untracked files, and a commit that
    is not on GitHub yet. The artifact must match a commit anyone can see.
-2. Skips the build when `deploy-<app>-<sha>` is already published with its
-   artifact.
+2. Skips the build when the app's release already holds this commit.
 3. Runs the app's install and build commands in the project folder.
 4. Applies the workflow's packaging rules: no symlinks, `.env` files,
    `node_modules`, private keys or credential folders. It stops if the build
    changed tracked files.
-5. Packages a normalized `deployd-artifact.tar.gz` and publishes it as the
-   release `deploy-<app>-<sha>`, the same one the workflow would create.
+5. Packages a normalized artifact and adds it to the app's release,
+   `deploy-<app>`, as `deployd-artifact-<sha>.tar.gz`, next to the builds the
+   workflow published. The release is created the first time.
+6. Keeps the newest 10 builds in that release and removes older ones.
+
+One release per app means one tag per app in the repository, created once,
+and none per deploy.
 
 | Option | Effect |
 |---|---|
@@ -71,14 +75,17 @@ them. `1` is a failure, `2` a bad command line.
 ## Deploy from management
 
 Open the app, **Deploy a release**, **Refresh**, and press **Deploy** on the
-release. The tab lists every release of the app's repository that carries a
-`deployd-artifact.tar.gz`, newest first, including the ones Actions
+release. The tab lists every build in the app's release, newest first, including the ones Actions
 published, with who published it and which one is live. It does not list
 Actions runs.
 
 - GitHub is asked only when the tab opens and on Refresh.
-- A repository that feeds several apps shows each app only its own releases:
-  `deploy-<app>-<sha>` by name, version tags by the app's tag pattern.
+- A repository that feeds several apps shows each app only its own builds:
+  the ones in `deploy-<app>`, and version tags by the app's tag pattern.
+- Other layouts are listed too: a pushed tag that carries
+  `deployd-artifact.tar.gz`, a version release shared by several apps with
+  one `<app>.tar.gz` each, and the per-deploy releases
+  `deploy-<app>-<sha>` that earlier versions created.
 - A draft, an artifact without a checksum and a frozen app cannot deploy.
 - The deploy is recorded as `manual:<user>` with an audit entry.
 
@@ -131,7 +138,7 @@ python3 scripts/deployd_release.py my-app
 ```
 
 ```
-Published deploy-my-app-3f9c2b7a....
+Published my-app 3f9c2b7a1d4e in deploy-my-app.
 node1: https://deploy1.example.com
   deploy 2c72ec7f... accepted
   download: succeeded
@@ -139,7 +146,7 @@ node1: https://deploy1.example.com
   succeeded (deployed)
 node2: https://deploy2.example.com
   ...
-Deployed deploy-my-app-3f9c2b7a... to 2 node(s).
+Deployed my-app 3f9c2b7a1d4e to 2 node(s).
 ```
 
 It goes one server at a time, waits for each result and stops at the first
@@ -173,10 +180,11 @@ X-Deploy-Timestamp: <unix epoch seconds>        (±5 minutes)
 X-Deploy-Nonce: <uuid4>                         (single use per key)
 X-Deploy-Signature: sha256=<hex hmac of "{timestamp}.{nonce}.{raw body}">
 
-{"app": "...", "tag": "deploy-<app>-<40 hex>"}
+{"app": "...", "tag": "deploy-<app>", "commit_sha": "<40 hex>"}
 ```
 
-The HMAC key is the whole secret. The answer and `GET /deploys/{deploy_id}`
+`commit_sha` picks the build inside the app's release. The HMAC key is the
+whole secret. The answer and `GET /deploys/{deploy_id}`
 are the same as for the GitHub Actions request, and sending the same signed
 request again returns the same deploy.
 

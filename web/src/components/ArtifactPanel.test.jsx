@@ -50,6 +50,18 @@ describe('ArtifactPanel', () => {
     expect(changed).toHaveBeenCalled()
   })
 
+  it('sends the commit when the build is in the app release', async () => {
+    const build = { ...artifacts[0], tag: 'deploy-web', live: false }
+    const { call } = setup({ artifacts: [build, { ...build, commit_sha: 'e'.repeat(40) }] })
+    await screen.findByText('cccccccccccc')
+    expect(screen.queryByText('deploy-web')).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Deploy' })[1])
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Deploy' }))
+    await waitFor(() => expect(call).toHaveBeenCalledWith('/admin/apps/web/artifacts/deploy', {
+      method: 'POST', body: JSON.stringify({ tag: 'deploy-web', commit_sha: 'e'.repeat(40) }),
+    }))
+  })
+
   it('does not offer an artifact GitHub has no checksum for', async () => {
     setup()
     await screen.findByText('cccccccccccc')

@@ -39,7 +39,11 @@ def test_rules_match_the_workflow_template():
         assert f"'{name}'" in workflow
     for suffix in release.DENIED_SUFFIXES:
         assert f"'{suffix}'" in workflow
-    assert f"{release.ASSET}" in workflow
+    # Both publish into the app's one release and keep the same number of builds.
+    assert 'tag="deploy-${APP_NAME}"' in workflow
+    assert 'asset="deployd-artifact-${GITHUB_SHA}.tar.gz"' in workflow
+    assert release.BUILD.match("deployd-artifact-" + "a" * 40 + ".tar.gz")
+    assert f"tail -n +{release.KEEP_BUILDS + 1} |" in workflow
 
 
 def git(repo, *args):
@@ -68,6 +72,7 @@ def repo(tmp_path, monkeypatch):
             "mkdir -p dist/assets",
             "cp src/index.html dist/",
             "echo js > dist/assets/app.js",
+            'printf %s "$GITHUB_SHA $GITHUB_REPOSITORY" > dist/RELEASE',
         ],
         "static_site": True,
     }
@@ -105,11 +110,15 @@ def test_builds_packages_and_publishes_a_commit_release(repo, capsys):
     assert release.main([]) == 0
     sha = head(repo)
     calls = gh_log(repo).read_text().splitlines()
-    assert calls[0] == f"release view deploy-site-{sha} --repo acme/site --json assets"
-    assert calls[1].startswith(f"release create deploy-site-{sha} ")
-    assert f"--repo acme/site --target {sha} --latest=false" in calls[1]
+    assert calls[0] == "release view deploy-site --repo acme/site --json assets"
+    assert calls[1].startswith(
+        f"release create deploy-site --repo acme/site --target {sha} --latest=false"
+    )
+    assert calls[2].startswith("release upload deploy-site ")
+    assert calls[2].endswith(f"/deployd-artifact-{sha}.tar.gz --repo acme/site")
+    assert not any("delete" in call for call in calls)
     out = capsys.readouterr().out
-    assert f"Published deploy-site-{sha}." in out and "Deploy a release" in out
+    assert f"Published site {sha[:12]} in deploy-site." in out and "Deploy a release" in out
 
 
 def test_dry_run_artifact_is_normalized_and_deployd_unpacks_it(repo, capsys, tmp_path):
@@ -129,12 +138,15 @@ def test_dry_run_artifact_is_normalized_and_deployd_unpacks_it(repo, capsys, tmp
         ".",
         "./.well-known",
         "./.well-known/security.txt",
+        "./RELEASE",
         "./assets",
         "./assets/app.js",
         "./index.html",
         "./run.sh",
     ]
     assert {(m.uid, m.gid, m.mtime, m.uname) for m in members.values()} == {(0, 0, 0, "")}
+    # The build sees the commit, as it does in the workflow.
+    assert (repo / "web/dist/RELEASE").read_text() == f"{head(repo)} acme/site"
     assert members["./index.html"].mode == 0o644 and members["./run.sh"].mode == 0o755
     assert members["./assets"].mode == 0o755
     first = artifact.read_bytes()
@@ -157,23 +169,35 @@ def test_dry_run_artifact_is_normalized_and_deployd_unpacks_it(repo, capsys, tmp
     assert stat.S_IMODE((dest / "run.sh").stat().st_mode) & 0o100
 
 
+def build_name(sha):
+    return f"deployd-artifact-{sha}.tar.gz"
+
+
 def test_already_published_commit_is_not_rebuilt(repo, capsys, monkeypatch):
-    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": [{"name": release.ASSET}]}))
+    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": [{"name": build_name(head(repo))}]}))
     assert release.main([]) == 0
     assert not (repo / "web/dist").exists()
     assert "already published" in capsys.readouterr().out
     assert len(gh_log(repo).read_text().splitlines()) == 1
 
 
-def test_release_without_artifact_gets_the_upload(repo, monkeypatch):
-    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": []}))
+def test_new_build_joins_the_apps_release_and_old_builds_are_pruned(repo, monkeypatch, capsys):
+    older = [
+        {"name": build_name(f"{number:040x}"), "createdAt": f"2026-11-{number:02d}T10:00:00Z"}
+        for number in range(1, 13)
+    ]
+    other = [{"name": "notes.txt", "createdAt": "2026-01-01T00:00:00Z"}]
+    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": older + other}))
     assert release.main([]) == 0
-    assert (
-        gh_log(repo)
-        .read_text()
-        .splitlines()[1]
-        .startswith(f"release upload deploy-site-{head(repo)} ")
-    )
+    calls = gh_log(repo).read_text().splitlines()
+    assert not any(call.startswith("release create") for call in calls)
+    assert calls[1].startswith("release upload deploy-site ")
+    # The newest ten stay; only builds are removed, oldest first out.
+    assert [call for call in calls if "delete-asset" in call] == [
+        f"release delete-asset deploy-site {build_name(f'{number:040x}')} --repo acme/site --yes"
+        for number in (2, 1)
+    ]
+    assert "Removed old build" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -259,8 +283,8 @@ DEPLOYD_SECRET_NODE2='{KEY_B}'
 def record_deploys(monkeypatch, failing=()):
     calls = []
 
-    def deploy_node(app, tag, url, secret, timeout=600, poll=3):
-        calls.append((app, tag, url, secret))
+    def deploy_node(app, tag, sha, url, secret, timeout=600, poll=3):
+        calls.append((app, tag, sha, url, secret))
         return url not in failing
 
     monkeypatch.setattr(release, "deploy_node", deploy_node)
@@ -271,13 +295,13 @@ def test_publishes_then_deploys_to_every_node_in_order(repo, monkeypatch, capsys
     nodes_file(repo, TWO_NODES)
     calls = record_deploys(monkeypatch)
     assert release.main([]) == 0
-    tag = f"deploy-site-{head(repo)}"
+    sha = head(repo)
     assert calls == [
-        ("site", tag, "https://one.example.com", KEY_A),
-        ("site", tag, "https://two.example.com", KEY_B),
+        ("site", "deploy-site", sha, "https://one.example.com", KEY_A),
+        ("site", "deploy-site", sha, "https://two.example.com", KEY_B),
     ]
     out = capsys.readouterr().out
-    assert f"Deployed {tag} to 2 node(s)." in out and "Deploy a release" not in out
+    assert f"Deployed site {sha[:12]} to 2 node(s)." in out and "Deploy a release" not in out
     assert KEY_A not in out and KEY_B not in out
 
 
@@ -292,9 +316,9 @@ def test_stops_at_the_first_node_that_fails(repo, monkeypatch, capsys):
 def test_already_published_release_is_deployed_without_building(repo, monkeypatch):
     nodes_file(repo, TWO_NODES)
     calls = record_deploys(monkeypatch)
-    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": [{"name": release.ASSET}]}))
+    monkeypatch.setenv("GH_VIEW", json.dumps({"assets": [{"name": build_name(head(repo))}]}))
     assert release.main(["--only", "NODE2"]) == 0
-    assert [call[2] for call in calls] == ["https://two.example.com"]
+    assert [call[3] for call in calls] == ["https://two.example.com"]
     assert not (repo / "web/dist").exists()
     assert "release create" not in gh_log(repo).read_text()
 

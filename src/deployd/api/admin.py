@@ -493,6 +493,8 @@ def _current_release_name(spec: AppSpec) -> str | None:
 
 class ArtifactSelection(BaseModel):
     tag: str = Field(pattern=github_releases.TAG_PATTERN)
+    # Picks the build inside the app's own release (deploy-<app>), which holds many.
+    commit_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
 
 
 def _artifact_app(request: Request, name: str) -> AppSpec:
@@ -532,7 +534,9 @@ async def deploy_app_artifact(request: Request, name: AppName, selection: Artifa
     if spec.frozen:
         raise HTTPException(status_code=423, detail="app is frozen; unfreeze it in management")
     try:
-        artifact = await github_releases.get_artifact(name, spec, selection.tag)
+        artifact = await github_releases.get_artifact(
+            name, spec, selection.tag, selection.commit_sha
+        )
     except github_releases.GitHubError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     store = request.app.state.store
@@ -555,7 +559,12 @@ async def deploy_app_artifact(request: Request, name: AppName, selection: Artifa
         )
         store.supersede_queued(name, deploy_id)
         request.app.state.queue.enqueue(name, deploy_id)
-        _audit(request, "deploy.artifact", name, f"{selection.tag} -> {deploy_id}")
+        _audit(
+            request,
+            "deploy.artifact",
+            name,
+            f"{selection.tag} {artifact['commit_sha'][:12]} -> {deploy_id}",
+        )
     return {"deploy_id": deploy_id, "status": "queued"}
 
 

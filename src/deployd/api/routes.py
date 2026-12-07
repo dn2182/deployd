@@ -155,7 +155,7 @@ async def _member_deploy(
     if spec.frozen:
         raise HTTPException(status_code=423, detail="app is frozen; unfreeze it in management")
     try:
-        artifact = await github_releases.get_artifact(name, spec, payload.tag)
+        artifact = await github_releases.get_artifact(name, spec, payload.tag, payload.commit_sha)
     except github_releases.GitHubError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     with config_lock():
@@ -184,7 +184,8 @@ async def _member_deploy(
         if created:
             store.supersede_queued(name, deploy_id)
             store.touch_deploy_key(key_id)
-            store.audit(actor, "deploy.signed", name, f"{payload.tag} -> {deploy_id}", name)
+            detail = f"{payload.tag} {artifact['commit_sha'][:12]} -> {deploy_id}"
+            store.audit(actor, "deploy.signed", name, detail, name)
         if created or deploy_status == "queued":
             request.app.state.queue.enqueue(name, deploy_id)
     return DeployAccepted(deploy_id=deploy_id, status=deploy_status)

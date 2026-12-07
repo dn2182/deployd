@@ -120,31 +120,34 @@ jobs:
             # Deploying a pushed tag: publish the artifact on that tag. Nothing creates a tag, so the token
             # never trips GitHub's workflow-scope check on commits whose workflow files differ from the default branch.
             tag="$GITHUB_REF_NAME"
+            asset="deployd-artifact.tar.gz"
             title="$APP_NAME $tag"
             target=()
           else
-            tag="deploy-${APP_NAME}-${GITHUB_SHA}"
-            title="$APP_NAME ${GITHUB_SHA:0:12}"
+            # One release per app holds every build as its own file, so the repository gets one tag per app,
+            # created once, and none per deploy.
+            tag="deploy-${APP_NAME}"
+            asset="deployd-artifact-${GITHUB_SHA}.tar.gz"
+            title="$APP_NAME builds"
             target=(--target "$GITHUB_SHA")
+            cp "$RUNNER_TEMP/deployd-artifact.tar.gz" "$RUNNER_TEMP/$asset"
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            existing=$(mktemp -d "$RUNNER_TEMP/deployd-existing.XXXXXX")
-            if gh release download "$tag" --pattern deployd-artifact.tar.gz --dir "$existing" 2>/dev/null; then
-              existing_sha=$(sha256sum "$existing/deployd-artifact.tar.gz" | cut -d' ' -f1)
-              if [ "$existing_sha" != "$ARTIFACT_SHA256" ]; then
-                echo "Release $tag already contains a different artifact; it will not be overwritten." >&2
-                exit 1
-              fi
-            else
-              # The release exists without an artifact (for example written by hand with release notes): attach it.
-              gh release upload "$tag" "$RUNNER_TEMP/deployd-artifact.tar.gz"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "${target[@]}" --latest=false \
+              --title "$title" --notes "Deployment artifacts for $APP_NAME."
+          fi
+          existing=$(mktemp -d "$RUNNER_TEMP/deployd-existing.XXXXXX")
+          if gh release download "$tag" --pattern "$asset" --dir "$existing" 2>/dev/null; then
+            existing_sha=$(sha256sum "$existing/$asset" | cut -d' ' -f1)
+            if [ "$existing_sha" != "$ARTIFACT_SHA256" ]; then
+              echo "Release $tag already contains a different $asset; it will not be overwritten." >&2
+              exit 1
             fi
           else
-            gh release create "$tag" "$RUNNER_TEMP/deployd-artifact.tar.gz" "${target[@]}" --latest=false \
-              --title "$title" --notes "Deployment artifact for $APP_NAME."
+            gh release upload "$tag" "$RUNNER_TEMP/$asset"
           fi
           asset_url=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
-            --jq '.assets[] | select(.name == "deployd-artifact.tar.gz") | .url')
+            --jq ".assets[] | select(.name == \"$asset\") | .url")
           test -n "$asset_url"
           echo "url=$asset_url" >> "$GITHUB_OUTPUT"
       - name: Deploy and wait for result
@@ -160,16 +163,28 @@ jobs:
             --artifact-url "$ARTIFACT_URL" \
             --artifact-sha256 "$ARTIFACT_SHA256" \
             --triggered-by "github-actions:${GITHUB_RUN_ID}"
-      - name: Prune old deployment releases
+      - name: Prune old deployment artifacts
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Keeps the newest 10 deploy-<app>-* releases (and their tags) for rollbacks.
-          prefix="deploy-${APP_NAME}-"
+          # Keeps the newest 10 builds of this app in its release. A deploy from a pushed tag has nothing to prune.
+          [ "$GITHUB_REF_TYPE" = tag ] && exit 0
+          tag="deploy-${APP_NAME}"
+          names=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" \
+            --jq '.assets[] | [.created_at, .name] | @tsv' | sort -r | awk '{ print $2 }')
+          printf '%s\n' "$names" | tail -n +11 |
+            while IFS= read -r name; do
+              [ -n "$name" ] && gh release delete-asset "$tag" "$name" --yes
+            done
+          # Earlier versions made one release and one tag per deploy (deploy-<app>-<commit>). Those count
+          # toward the same 10, oldest first, so they and their tags disappear as new builds arrive.
+          kept=$(printf '%s\n' "$names" | grep -c . || true)
+          legacy=$((kept >= 10 ? 0 : 10 - kept))
           gh release list --limit 200 --json tagName,createdAt \
             --jq '.[] | [.createdAt, .tagName] | @tsv' |
-            sort -r | awk -v prefix="$prefix" 'index($2, prefix) == 1 { print $2 }' |
-            tail -n +11 |
-            while IFS= read -r tag; do
-              gh release delete "$tag" --cleanup-tag --yes
+            sort -r | awk -v prefix="deploy-${APP_NAME}-" 'index($2, prefix) == 1 &&
+              length($2) == length(prefix) + 40 && substr($2, length(prefix) + 1) !~ /[^0-9a-f]/ { print $2 }' |
+            tail -n +$((legacy + 1)) |
+            while IFS= read -r old; do
+              gh release delete "$old" --cleanup-tag --yes
             done

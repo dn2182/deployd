@@ -44,11 +44,12 @@ export default function ArtifactPanel({ name, call, onChanged }) {
     return () => clearTimeout(first)
   }, [load])
 
-  const deploy = async (tag) => {
+  // The app's own release holds many builds, so the commit goes along to pick one.
+  const deploy = async ({ tag, commit_sha }) => {
     setPending(true)
     setNotice('')
     try {
-      await call(`${base}/deploy`, { method: 'POST', body: JSON.stringify({ tag }) })
+      await call(`${base}/deploy`, { method: 'POST', body: JSON.stringify(commit_sha ? { tag, commit_sha } : { tag }) })
       setNotice(t('artifacts.queued'))
       setError(null)
       onChanged()
@@ -80,11 +81,11 @@ export default function ArtifactPanel({ name, call, onChanged }) {
           {data.artifacts.map((artifact) => {
             const commit = artifact.commit_sha?.slice(0, 12)
             const label = commit || artifact.tag
-            return <li key={artifact.tag} className="flex flex-col gap-2 rounded-card border border-border-subtle bg-surface-soft p-3 sm:flex-row sm:items-center sm:justify-between">
+            return <li key={`${artifact.tag}:${artifact.commit_sha ?? ''}`} className="flex flex-col gap-2 rounded-card border border-border-subtle bg-surface-soft p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 flex-col gap-1 text-xs">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                   <code className="font-mono font-semibold text-text-strong" title={artifact.tag}>{label}</code>
-                  {commit && !artifact.tag.endsWith(artifact.commit_sha) && <small className="break-all font-mono text-muted-soft">{artifact.tag}</small>}
+                  {commit && !artifact.tag.endsWith(artifact.commit_sha) && artifact.tag !== `deploy-${name}` && <small className="break-all font-mono text-muted-soft">{artifact.tag}</small>}
                   {artifact.live && <MiniBadge>{t('artifacts.live')}</MiniBadge>}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-muted">
@@ -100,7 +101,7 @@ export default function ArtifactPanel({ name, call, onChanged }) {
                   title={t('artifacts.deploy_title', { name, commit: label })}
                   description={t('artifacts.deploy_description')}
                   confirmLabel={t('artifacts.deploy')}
-                  onConfirm={() => deploy(artifact.tag)}
+                  onConfirm={() => deploy(artifact)}
                 />
               </div>
             </li>

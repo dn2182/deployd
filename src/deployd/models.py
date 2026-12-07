@@ -18,6 +18,8 @@ class ReleaseDeployRequest(BaseModel):
 
     app: str = Field(pattern=APP_NAME_PATTERN)
     tag: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/+-]{0,199}$")
+    # Picks the build inside the app's own release (deploy-<app>), which holds many.
+    commit_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
 
 
 class DeployStatus(StrEnum):

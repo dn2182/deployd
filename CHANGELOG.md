@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### One release per app, no tag per deploy (December 2026)
+
+- The generated workflow publishes every build of an app into one release,
+  `deploy-<app>`, as `deployd-artifact-<sha>.tar.gz`, and keeps the newest 10
+  builds. A repository gets one tag per app, created once, instead of one tag
+  per deploy. With the tag trigger the artifact still goes on the pushed tag.
+- Releases named `deploy-<app>-<sha>` from earlier versions are removed with
+  their tags as new builds arrive, so both together never exceed 10.
+- **Deploy a release** lists the builds inside the app's release, and still
+  lists the two older layouts. `scripts/deployd_release.py` publishes into
+  the same release and prunes it the same way.
+- Regenerate each app's workflow (download the setup ZIP again) to move it
+  to the new layout. Workflows already in repositories keep working.
+
+### Installer keeps uv at the pinned version (December 2026)
+
+- Install and update replace a uv that is not the pinned version, instead of
+  accepting whichever one the server already had. Locked Python and web
+  dependencies were already synced on every run, and pnpm and the bundled
+  Node were already held to their pins.
+
 ### Deploy to every server from your machine (December 2026)
 
 - A member can create a deploy key in **Deploy a release**. With the keys of
@@ -32,7 +53,7 @@
   is the one GitHub recorded for the asset. A release of another app in the
   same repository, a draft, or an asset without a checksum is refused.
 - `scripts/deployd_release.py`, in the setup ZIP with `.deployd/<app>.json`,
-  builds and publishes the `deploy-<app>-<sha>` release from a developer's
+  builds and publishes the app's artifact from a developer's
   machine when Actions cannot run. It refuses a checkout that is not clean
   or not pushed, and applies the workflow's packaging rules.
 - The workflow leaves `scripts/deployd_release.py` and `.deployd` out of the

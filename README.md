@@ -244,9 +244,11 @@ What the workflow does:
 
 - **build** packages the output folder. Symlinks, `node_modules`, `.env` files
   and private keys are rejected.
-- **publish** attaches the package to a release (the pushed tag, or a
-  `deploy-<app>-<sha>` release it creates and prunes to the newest ten),
-  notifies deployd and waits for the result.
+- **publish** attaches the package to a release, notifies deployd and waits
+  for the result. Each app has one release, `deploy-<app>`, that holds every
+  build as its own file, `deployd-artifact-<sha>.tar.gz`, so the repository
+  gets one tag per app and none per deploy. The newest ten builds are kept.
+  With the tag trigger the package goes on the pushed tag instead.
 - With targets, a **deploy** job notifies every server after one publish.
 - The run fails if the deploy fails, rolls back, is cancelled or is replaced
   by a newer push. GitHub sees step names and results only; command output
@@ -267,7 +269,8 @@ hand and the deploy is started in management.
    ```
 
    It runs the app's install and build commands, applies the workflow's
-   packaging rules, and publishes the same `deploy-<app>-<sha>` release. It
+   packaging rules, and adds the build to the app's `deploy-<app>` release,
+   where the workflow puts its own. It
    needs `python3`, `git` and the GitHub CLI (`gh`) signed in with write
    access. `--dry-run` builds and packages without publishing; `--no-build`
    packages the output folder as it is. A commit that is already published

@@ -345,8 +345,11 @@ Packaging rejects symlinks, .env files, node_modules and common private-key
 files. Review your output for other sensitive content before deploying.
 
 The build job runs read-only and uploads the packaged artifact. The publish job
-creates a commit-specific release asset using github.token with Contents: write,
-notifies deployd, and prunes deploy-{name}-* releases beyond the newest 10.
+adds the build to the app's one release, deploy-{name}, as
+deployd-artifact-<commit>.tar.gz using github.token with Contents: write,
+notifies deployd, and keeps the newest 10 builds. The repository gets one tag
+per app and none per deploy. Releases named deploy-{name}-<commit>, made by
+earlier versions, are removed with their tags as new builds arrive.
 For private repositories, configure a read-only GitHub token in deployd. No
 GitHub write token or pull-request integration is needed in deployd.
 An existing artifact is never overwritten; a different build for the same commit
@@ -361,7 +364,7 @@ does the build and publish steps on your own machine. Copy it and
 commit is pushed run:
    python3 scripts/deployd_release.py {name}
 It needs python3, git and the GitHub CLI (gh) signed in with write access. It
-publishes the same deploy-{name}-<commit> release the workflow would. The build
+adds the build to the same deploy-{name} release the workflow uses. The build
 runs with your local toolchain, so keep its versions close to the workflow's.
 Then start the deploy in deployd: open the app, Deploy a release, Refresh,
 Deploy. Or let the script deploy to every node: a member creates a deploy key

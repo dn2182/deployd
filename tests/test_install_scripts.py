@@ -319,6 +319,30 @@ def test_apt_update_runs_only_when_a_package_is_missing():
 
 
 @pytest.mark.parametrize(
+    ("reported", "installs"),
+    [
+        ("uv $UV_VERSION", False),
+        ("uv $UV_VERSION (abc1234 2026-11-30)", False),
+        ("uv 0.1.0", True),
+        ("uv ${UV_VERSION}9", True),
+        ("", True),
+    ],
+)
+def test_uv_is_replaced_unless_it_is_the_pinned_version(reported, installs):
+    result = run_function(
+        "install-ubuntu.sh",
+        f"""
+      reported="{reported}"
+      uv() {{ [[ -n $reported ]] || return 127; echo "$reported"; }}
+      install_uv() {{ echo installed; reported="uv $UV_VERSION"; }}
+      ensure_uv
+    """,
+    )
+    assert result.returncode == 0, result.stderr
+    assert (result.stdout.strip() == "installed") is installs
+
+
+@pytest.mark.parametrize(
     "version,ok", [("v22.19.0", True), ("v24.1.0", True), ("v22.18.9", False), ("v20.19.0", False)]
 )
 def test_node_minimum_version(tmp_path, version, ok):

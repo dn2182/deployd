@@ -252,9 +252,12 @@ Qué hace el workflow:
 
 - **build** empaqueta la carpeta de salida. Se rechazan symlinks,
   `node_modules`, archivos `.env` y claves privadas.
-- **publish** adjunta el paquete a un release (el tag enviado, o un release
-  `deploy-<app>-<sha>` que crea y poda a los diez más recientes), notifica a
-  deployd y espera el resultado.
+- **publish** adjunta el paquete a un release, notifica a deployd y espera el
+  resultado. Cada app tiene un solo release, `deploy-<app>`, que guarda cada
+  build como su propio archivo, `deployd-artifact-<sha>.tar.gz`, así que el
+  repositorio tiene un tag por app y ninguno por deploy. Se conservan los
+  diez builds más recientes. Con el trigger por tag el paquete va en el tag
+  enviado.
 - Con targets, un job **deploy** notifica a cada servidor tras una sola
   publicación.
 - El run falla si el deploy falla, hace rollback, se cancela o es reemplazado
@@ -276,8 +279,8 @@ artefacto se publica a mano y el deploy se inicia desde la administración.
    ```
 
    Ejecuta los comandos de instalación y build de la app, aplica las reglas
-   de empaquetado del workflow y publica el mismo release
-   `deploy-<app>-<sha>`. Requiere `python3`, `git` y el GitHub CLI (`gh`) con
+   de empaquetado del workflow y agrega el build al release `deploy-<app>` de
+   la app, donde el workflow pone los suyos. Requiere `python3`, `git` y el GitHub CLI (`gh`) con
    sesión y permiso de escritura. `--dry-run` hace build y empaqueta sin
    publicar; `--no-build` empaqueta la carpeta de salida tal como está. Un
    commit ya publicado no se vuelve a compilar.

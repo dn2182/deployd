@@ -184,10 +184,19 @@ install_uv() {
   rm -rf -- "$workdir"
 }
 
+# The pinned version, not just any uv: a server installed long ago must not keep
+# resolving dependencies with the uv it started with. TOOL_BIN_DIR comes first in
+# PATH, so the pinned copy also wins over one from the distribution.
+uv_is_pinned() {
+  local version
+  version=$(cd / && uv --version 2>/dev/null) || return 1
+  [[ $version == "uv ${UV_VERSION}" || $version == "uv ${UV_VERSION} "* ]]
+}
+
 ensure_uv() {
-  command -v uv >/dev/null 2>&1 && return 0
+  uv_is_pinned && return 0
   install_uv
-  command -v uv >/dev/null 2>&1 || die "uv installation failed"
+  uv_is_pinned || die "uv installation failed"
 }
 
 corepack_pnpm() {

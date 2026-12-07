@@ -128,7 +128,7 @@ def test_generated_presets(kind):
     assert publish_names[-3:] == [
         "Publish immutable artifact",
         "Deploy and wait for result",
-        "Prune old deployment releases",
+        "Prune old deployment artifacts",
     ]
     assert "${{ secrets.DEPLOYD_SECRET_BLUEDATOS || secrets.DEPLOYD_SECRET }}" in str(
         publish["steps"]

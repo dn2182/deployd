@@ -291,6 +291,125 @@ def test_live_marks_the_artifact_of_the_current_release(client, github, tmp_path
     assert [item["live"] for item in artifacts] == [True, False, False]
 
 
+# --- one release per app, holding each build as its own file ----------------------------
+
+NEWER = "9" * 40
+OLDER = "8" * 40
+
+
+def app_release(app, builds, asset_id=50):
+    """deploy-<app> with one deployd-artifact-<commit>.tar.gz per build."""
+    assets = [
+        {
+            "name": f"deployd-artifact-{sha}.tar.gz",
+            "state": "uploaded",
+            "url": f"https://api.github.com/repos/{REPO}/releases/assets/{asset_id + index}",
+            "digest": f"sha256:{sha[0] * 64}" if digest else None,
+            "size": 2000,
+            "updated_at": when,
+            "uploader": {"login": "github-actions[bot]"},
+        }
+        for index, (sha, when, digest) in enumerate(builds)
+    ]
+    assets.append({"name": "notes.txt", "state": "uploaded", "url": "x", "size": 1})
+    return {
+        "tag_name": f"deploy-{app}",
+        "name": f"{app} builds",
+        "draft": False,
+        "target_commitish": "main",
+        "published_at": "2026-11-29T10:00:00Z",
+        "assets": assets,
+    }
+
+
+APP_RELEASES = [
+    app_release(
+        "web",
+        [
+            (OLDER, "2026-12-06T08:00:00Z", True),
+            (NEWER, "2026-12-07T08:00:00Z", True),
+            ("7" * 40, "2026-12-01T08:00:00Z", False),
+        ],
+    ),
+    app_release("api", [(NEWER, "2026-12-07T09:00:00Z", True)], asset_id=70),
+    app_release("web-admin", [(NEWER, "2026-12-07T09:30:00Z", True)], asset_id=80),
+]
+
+
+def test_builds_in_the_apps_release_are_listed_newest_first(client, github):
+    github["releases"] = [*RELEASES, *APP_RELEASES]
+    listed = client.get("/admin/apps/web/artifacts", headers=ADMIN).json()["artifacts"]
+    assert [(item["tag"], item["commit_sha"]) for item in listed] == [
+        ("deploy-web", NEWER),
+        ("deploy-web", OLDER),
+        (f"deploy-web-{SHA}", SHA),
+        ("v1.2.0", None),
+        ("v1.1.0", None),
+        ("deploy-web", "7" * 40),
+    ]
+    assert listed[0]["sha256"] == "9" * 64 and listed[0]["title"] == f"web {NEWER[:12]}"
+    assert listed[-1]["sha256"] is None
+    assert len(github["seen"]) == 1
+
+
+def test_deploy_picks_the_build_by_commit(client, github):
+    github["releases"] = [*RELEASES, *APP_RELEASES]
+    url = "/admin/apps/web/artifacts/deploy"
+    done = client.post(url, headers=ADMIN, json={"tag": "deploy-web", "commit_sha": OLDER})
+    assert done.status_code == 202, done.text
+    row = client.app.state.store.get_deploy(done.json()["deploy_id"])
+    assert row["commit_sha"] == OLDER and row["artifact_sha256"] == "8" * 64
+    assert row["artifact_url"] == f"https://api.github.com/repos/{REPO}/releases/assets/50"
+    audit = client.get("/admin/audit", headers=ADMIN).json()[0]
+    assert audit["detail"].startswith(f"deploy-web {OLDER[:12]} -> ")
+
+
+@pytest.mark.parametrize(
+    ("selection", "status"),
+    [
+        ({"tag": "deploy-web"}, 422),  # which build?
+        ({"tag": "deploy-web", "commit_sha": "6" * 40}, 409),  # no such build
+        ({"tag": "deploy-web", "commit_sha": "7" * 40}, 409),  # no checksum
+        ({"tag": "deploy-api", "commit_sha": NEWER}, 404),  # another app's release
+        ({"tag": "deploy-web-admin", "commit_sha": NEWER}, 404),
+        ({"tag": f"deploy-web-{SHA}", "commit_sha": NEWER}, 409),  # not that commit
+        ({"tag": "deploy-web", "commit_sha": "nope"}, 422),
+    ],
+)
+def test_app_release_refusals(client, github, selection, status):
+    github["releases"] = [*RELEASES, *APP_RELEASES]
+    response = client.post("/admin/apps/web/artifacts/deploy", headers=ADMIN, json=selection)
+    assert response.status_code == status, response.text
+    assert client.queued == []
+
+
+def test_version_release_shared_by_apps_gives_each_its_own_file(client, github):
+    shared = release("v-2.0.0", asset_id=90, name="web.tar.gz")
+    shared["assets"].append({**shared["assets"][0], "name": "api.tar.gz", "url": "other"})
+    github["releases"] = [shared]
+    listed = client.get("/admin/apps/web/artifacts", headers=ADMIN).json()["artifacts"]
+    assert [item["tag"] for item in listed] == ["v-2.0.0"]
+    assert client.get("/admin/apps/plain/artifacts", headers=ADMIN).status_code == 422
+    done = client.post("/admin/apps/web/artifacts/deploy", headers=ADMIN, json={"tag": "v-2.0.0"})
+    assert done.status_code == 202, done.text
+    row = client.app.state.store.get_deploy(done.json()["deploy_id"])
+    assert row["artifact_url"].endswith("/releases/assets/90") and row["commit_sha"] == "e" * 40
+    only_api = release("v-2.0.1", asset_id=91, name="api.tar.gz")
+    github["releases"] = [only_api]
+    assert client.get("/admin/apps/web/artifacts", headers=ADMIN).json()["artifacts"] == []
+
+
+def test_signed_deploy_names_the_build_by_commit(client, github):
+    github["releases"] = [*RELEASES, *APP_RELEASES]
+    secret = new_key(client, member(client))
+    accepted = signed(client, secret, {"app": "web", "tag": "deploy-web", "commit_sha": NEWER})
+    assert accepted.status_code == 202, accepted.text
+    row = client.app.state.store.get_deploy(accepted.json()["deploy_id"])
+    assert row["commit_sha"] == NEWER and row["triggered_by"] == "manual:dev"
+    missing = signed(client, secret, {"app": "web", "tag": "deploy-web"}, nonce="n-2")
+    assert missing.status_code == 422
+
+
 # --- deploys a member signs from their own machine -------------------------------------
 
 
@@ -438,9 +557,11 @@ def test_release_script_signs_what_the_server_accepts(client, github, monkeypatc
         return response.json()
 
     monkeypatch.setattr(script, "http", http)
-    tag = f"deploy-web-{SHA}"
-    assert script.deploy_node("web", tag, "https://node1.example.com", secret, poll=0)
-    assert store.list_deploys(limit=5)[0]["triggered_by"] == "manual:dev"
+    github["releases"] = [*RELEASES, *APP_RELEASES]
+    node = "https://node1.example.com"
+    assert script.deploy_node("web", "deploy-web", NEWER, node, secret, poll=0)
+    row = store.list_deploys(limit=5)[0]
+    assert row["triggered_by"] == "manual:dev" and row["commit_sha"] == NEWER
     assert "succeeded (deployed)" in capsys.readouterr().out
     with pytest.raises(script.Stop, match="HTTP 404"):
-        script.deploy_node("api", f"deploy-api-{SHA}", "https://node1.example.com", secret, poll=0)
+        script.deploy_node("api", "deploy-api", NEWER, node, secret, poll=0)
