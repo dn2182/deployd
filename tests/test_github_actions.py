@@ -45,8 +45,26 @@ def test_generated_presets(kind):
         "scripts/deployd_release.py",
         ".deployd/bluedatos.json",
         ".deployd/.gitignore",
+        ".deployd/README.md",
         "DEPLOYD-SETUP.md",
     }
+    guide = archive.read(".deployd/README.md").decode()
+    assert "## For AI agents" in guide and "\u2014" not in guide
+    # The guide is the same for every app, so it must not name this one.
+    assert "bluedatos" not in guide
+    script = (ROOT / "examples/deployd_release.py").read_text()
+    for option in ("--dry-run", "--no-build", "--no-deploy", "--only", "--timeout"):
+        assert option in guide and f'"{option}"' in script
+    for message in (
+        "the checkout has uncommitted or untracked files",
+        "this commit is not on GitHub yet",
+        "the GitHub CLI (gh) is not installed",
+        "build command failed",
+        "the build changed tracked or unignored files",
+        "artifact contains a credential, dependency or private key",
+        "holds deploy keys and git does not ignore it",
+    ):
+        assert message in guide and message in script, message
     assert archive.read(".deployd/.gitignore") == b"*.env\n"
     assert (
         archive.read("scripts/deployd_release.py")

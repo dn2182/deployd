@@ -31,6 +31,7 @@ On the machine that builds:
 | `scripts/deployd_release.py` | the script; one copy serves every app in the repository |
 | `.deployd/<app>.json` | the app's build commands and output folder, no secrets |
 | `.deployd/.gitignore` | keeps `.deployd/*.env` out of git |
+| `.deployd/README.md` | how deploys work in that repository, for its people and for AI coding agents |
 
 An app set up before this existed does not have them: download its ZIP again.
 

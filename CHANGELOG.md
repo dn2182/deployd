@@ -17,6 +17,9 @@
   signing secret used by GitHub Actions.
 - The state database moves to schema 4 on the first start. Download the
   setup ZIP again: it now carries `.deployd/.gitignore` and the new script.
+- The setup ZIP adds `.deployd/README.md`: how deploys work in the
+  repository, written for its developers and for AI coding agents, with the
+  commands, the errors and the rules an agent must follow.
 
 ### Deploy without GitHub Actions (December 2026)
 

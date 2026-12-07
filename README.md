@@ -320,6 +320,11 @@ rotating one never affects the other.
 Script options, the nodes file format, the signed request and what each
 error means: [docs/manual-deploy.md](docs/manual-deploy.md).
 
+The setup ZIP also puts `.deployd/README.md` in the repository. It explains
+both ways to deploy from the repository's side: the files, the commands, the
+errors, and the rules for an AI coding agent working there, such as deploying
+only when asked and never printing or committing the keys file.
+
 ## Go live: connect the website
 
 For a static site that Nginx already serves from a folder such as
