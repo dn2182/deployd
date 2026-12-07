@@ -370,9 +370,10 @@ in deployd (the app, Deploy a release) and saves the lines it shows as
 keeps that file out of git; never commit it. The script then deploys to each
 node in turn and stops at the first that fails.
 
-scripts/deployd.md explains all of this for the repository: both ways to
+scripts/deployd.md (in Spanish, scripts/deployd-es.md) explains all of this
+for the repository: both ways to
 deploy, every file, the errors, and the rules an AI coding agent must follow.
-Commit it with the rest so people and agents working here find it.
+Commit them with the rest so people and agents working here find it.
 
 This does not change Nginx or connect your local site path. Verify the first
 release and web-server permissions before the initial site cutover.
@@ -398,6 +399,10 @@ release and web-server permissions before the initial site cutover.
         archive.writestr(
             "scripts/deployd.md",
             files("deployd").joinpath("templates/deployd.md").read_bytes(),
+        )
+        archive.writestr(
+            "scripts/deployd-es.md",
+            files("deployd").joinpath("templates/deployd-es.md").read_bytes(),
         )
         archive.writestr("DEPLOYD-SETUP.md", instructions)
     return {

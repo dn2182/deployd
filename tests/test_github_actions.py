@@ -2,6 +2,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -46,6 +47,7 @@ def test_generated_presets(kind):
         ".deployd/bluedatos.json",
         ".deployd/.gitignore",
         "scripts/deployd.md",
+        "scripts/deployd-es.md",
         "DEPLOYD-SETUP.md",
     }
     guide = archive.read("scripts/deployd.md").decode()
@@ -65,6 +67,15 @@ def test_generated_presets(kind):
         "holds deploy keys and git does not ignore it",
     ):
         assert message in guide and message in script, message
+    # The Spanish guide carries the same sections, commands and messages.
+    spanish = archive.read("scripts/deployd-es.md").decode()
+    assert "## Para agentes de IA" in spanish and "bluedatos" not in spanish
+    assert not set("\u2014\u00bf\u00a1") & set(spanish)
+    heading = re.compile(r"^#{1,3} ", re.MULTILINE)
+    assert len(heading.findall(spanish)) == len(heading.findall(guide))
+    code = re.compile(r"`[^`\n]+`")
+    untranslated = {"`scripts/deployd.md`", "`scripts/deployd-es.md`"}
+    assert set(code.findall(guide)) - untranslated <= set(code.findall(spanish))
     assert archive.read(".deployd/.gitignore") == b"*.env\n"
     assert (
         archive.read("scripts/deployd_release.py")

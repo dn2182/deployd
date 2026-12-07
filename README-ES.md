@@ -334,11 +334,11 @@ Las opciones del script, el formato del archivo de nodos, la petición firmada
 y el significado de cada error están en
 [docs/manual-deploy.md](docs/manual-deploy.md) (en inglés).
 
-El ZIP de configuración también deja `scripts/deployd.md` en el repositorio.
-Explica las dos formas de desplegar desde el lado del repositorio: los
+El ZIP de configuración también deja `scripts/deployd-es.md` en el
+repositorio, junto a su versión en inglés, `scripts/deployd.md`. Explica las dos formas de desplegar desde el lado del repositorio: los
 archivos, los comandos, los errores y las reglas para un agente de IA que
 trabaje ahí, como desplegar solo cuando se le pide y nunca mostrar ni subir
-el archivo de keys. Está en inglés.
+el archivo de keys.
 
 ## Salir a producción: conectar el sitio web
 
